@@ -17,8 +17,21 @@ sceneview = "3.6.0"
 zxing = "3.5.3"
 zxingAndroidEmbedded = "4.3.0"
 sqliteJdbc = "3.49.1.0"
+firebaseBom = "33.7.0"
+credentials = "1.3.0"
+googleId = "1.1.1"
+javaJwt = "4.4.0"
+jwksRsa = "0.22.1"
 
 [libraries]
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-credentials-play-services = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
+googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleId" }
+kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
+java-jwt = { group = "com.auth0", name = "java-jwt", version.ref = "javaJwt" }
+jwks-rsa = { group = "com.auth0", name = "jwks-rsa", version.ref = "jwksRsa" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

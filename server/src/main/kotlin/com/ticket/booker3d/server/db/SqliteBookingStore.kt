@@ -6,6 +6,8 @@ import com.ticket.booker3d.data.Hold
 import com.ticket.booker3d.data.StoredState
 import com.ticket.booker3d.data.Ticket
 import com.ticket.booker3d.payments.PaymentIntent
+import com.ticket.booker3d.server.auth.AuthUser
+import com.ticket.booker3d.server.auth.UserDirectory
 import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
@@ -17,7 +19,7 @@ import java.sql.DriverManager
  * The primary key on booked_seats (event_id, seat_id) is the last line of defence against
  * double booking: even a bug in the engine can't sell the same seat twice.
  */
-class SqliteBookingStore(path: String) : BookingStore, AutoCloseable {
+class SqliteBookingStore(path: String) : BookingStore, UserDirectory, AutoCloseable {
 
     private val db: Connection
 
@@ -89,6 +91,17 @@ class SqliteBookingStore(path: String) : BookingStore, AutoCloseable {
                 payment     TEXT NOT NULL           -- the PaymentIntent as JSON
             );
             CREATE INDEX payments_by_user ON payments(user_id, created_at);
+            """,
+            // 3: signed-in users (Firebase), so tickets can be sent to an email address.
+            """
+            CREATE TABLE users (
+                uid        TEXT PRIMARY KEY,
+                email      TEXT,                    -- only if Google verified it
+                name       TEXT,
+                first_seen INTEGER NOT NULL,
+                last_seen  INTEGER NOT NULL
+            );
+            CREATE UNIQUE INDEX users_by_email ON users(email);
             """,
         )
         for ((i, sql) in steps.withIndex()) {
@@ -188,6 +201,34 @@ class SqliteBookingStore(path: String) : BookingStore, AutoCloseable {
         update("UPDATE bookings SET ticket = ? WHERE ref = ?", ticketJson(ticket), ticket.bookingRef)
         update("DELETE FROM booked_seats WHERE ref = ?", ticket.bookingRef)
         if (payment != null) writePayment(payment)
+    }
+
+    // ---------- UserDirectory ----------
+
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, AuthUser>()
+
+    @Synchronized
+    override fun remember(user: AuthUser) {
+        if (seen[user.uid] == user) return // already recorded this run, unchanged
+        val now = System.currentTimeMillis()
+        transaction {
+            // An email moves to whichever account verified it last.
+            if (user.email != null) update("UPDATE users SET email = NULL WHERE email = ? AND uid <> ?", user.email, user.uid)
+            update(
+                """INSERT INTO users (uid, email, name, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(uid) DO UPDATE SET email = excluded.email, name = excluded.name, last_seen = excluded.last_seen""",
+                user.uid, user.email, user.name, now, now,
+            )
+        }
+        seen[user.uid] = user
+    }
+
+    @Synchronized
+    override fun uidForEmail(email: String): String? {
+        db.prepareStatement("SELECT uid FROM users WHERE email = ?").use { st ->
+            st.setString(1, email.trim().lowercase())
+            st.executeQuery().use { rs -> return if (rs.next()) rs.getString(1) else null }
+        }
     }
 
     /** Stored without its code: codes are signed fresh on every response. */

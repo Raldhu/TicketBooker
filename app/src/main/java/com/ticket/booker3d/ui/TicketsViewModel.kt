@@ -27,6 +27,10 @@ data class TicketsUiState(
     val busyRef: String? = null,
     /** A one-off message for a snackbar. */
     val message: String? = null,
+    /** Signed-in email, when login is on. */
+    val email: String? = null,
+    /** Whether to offer the gate scanner (staff only when login is on). */
+    val canScan: Boolean = !AppGraph.signInRequired,
 )
 
 class TicketsViewModel(
@@ -38,7 +42,13 @@ class TicketsViewModel(
     private val _ui = MutableStateFlow(TicketsUiState())
     val ui: StateFlow<TicketsUiState> = _ui.asStateFlow()
 
-    init { refresh() }
+    init {
+        refresh()
+        if (AppGraph.signInRequired) viewModelScope.launch {
+            _ui.update { it.copy(email = AppGraph.account.user.value?.email) }
+            runCatching { AppGraph.remoteApi.me() }.onSuccess { me -> _ui.update { it.copy(email = me.email ?: it.email, canScan = me.staff) } }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch {
@@ -69,7 +79,7 @@ class TicketsViewModel(
     /** Sends a ticket to another user. It leaves this phone's list. */
     fun transfer(ref: String, toUserId: String) = act(ref) {
         when (val r = api.transferTicket(ref, userId, toUserId.trim())) {
-            is TicketActionResult.Done -> "Ticket $ref sent to ${toUserId.trim()}."
+            is TicketActionResult.Done -> "Ticket $ref sent to ${toUserId.trim()}. It's in their My tickets now."
             is TicketActionResult.Refused -> r.message
         }
     }

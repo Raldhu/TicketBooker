@@ -120,7 +120,9 @@ What the phone refuses before anything is sent:
 
 ### Users
 
-Login is fake: the app sends `X-User-Id: me` on every request. With `curl`, use any user name, e.g. `-H "X-User-Id: alice"`. Different names act as different people (holds of one user show as "taken" to another).
+**Sign-in.** The app signs in with Google through Firebase Authentication and sends `Authorization: Bearer <Firebase ID token>` on every request. The server checks each token's signature against Google's public keys, and its project (`FIREBASE_PROJECT_ID`) and expiry; no service account or secret is needed. On first sign-in, tickets bought on that phone before login move to the account (`POST /me/claim-device`). `GET /me` tells the app who you are and whether you're gate staff (`STAFF_EMAILS`).
+
+**Development mode.** When no Firebase project is set (no `app/google-services.json`), the server trusts the `X-User-Id` header instead, so `curl` works with any name, e.g. `-H "X-User-Id: alice"`. The tests use this mode. Never expose a development-mode server.
 
 ### Server settings (environment variables)
 
@@ -130,6 +132,8 @@ Login is fake: the app sends `X-User-Id: me` on every request. With `curl`, use 
 | `DB_PATH` | `data/bookings.db` (scripts use `server/data/bookings.db`) | SQLite file |
 | `HOLD_TTL_SECONDS` | `120` | How long a basket is held |
 | `SIMULATE_CROWD` | `true` | Fake other buyers holding and buying random seats, so the map moves. Set `false` for repeatable testing |
+| `FIREBASE_PROJECT_ID` | read from `app/google-services.json` | Turns on real sign-in; empty means development mode |
+| `STAFF_EMAILS` | (none) | Comma-separated emails allowed to use the gate scanner |
 | `TICKET_SIGNING_KEY` | (from `server/data/ticket-signing.key`) | Hex key that signs ticket codes; created on first start if missing. Keep it secret |
 
 Example: `HOLD_TTL_SECONDS=20 SIMULATE_CROWD=false ./scripts/start-server.sh` makes expiry easy to test.
@@ -273,7 +277,7 @@ The same class runs inside the server (with `SqliteBookingStore`) and inside the
 
 ## REST and WebSocket API
 
-Every request carries `X-User-Id` (fake login). JSON everywhere.
+Every request carries a Firebase ID token (or `X-User-Id` in development mode). JSON everywhere.
 
 | Method and path | Body | Responses |
 |---|---|---|
@@ -399,7 +403,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 
 ## Tests
 
-`./gradlew test` runs 77 tests:
+`./gradlew test` runs 79 tests:
 
 | File | Covers |
 |---|---|
@@ -423,7 +427,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 
 | Area | Now | Needed |
 |---|---|---|
-| Login | `X-User-Id` header, trusted blindly | Google sign-in (Credential Manager) with server-side token checks, or Firebase Auth |
+| Login | Done: Google sign-in via Firebase, tokens checked on the server | Email/password or phone sign-in; roles in a database instead of `STAFF_EMAILS` |
 | Payments | Sandbox | A real provider (Stripe, Adyen…) via its app library and server confirmation |
 | Gate | Signed codes, but any user can scan | Only staff accounts may call `/gate/scan` |
 | Names and data | Real stadium and club names as placeholders | Licensing; keep OSM attribution (ODbL) |

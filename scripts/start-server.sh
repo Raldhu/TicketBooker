@@ -4,7 +4,8 @@
 #   ./scripts/start-server.sh --install  also build the app for this address and install it on a USB-connected phone
 #   ./scripts/start-server.sh --reset-db delete all bookings first (asks to confirm)
 # Settings (environment): PORT (8080), HOLD_TTL_SECONDS (120), SIMULATE_CROWD (true),
-#                         DB_PATH (server/data/bookings.db)
+#                         DB_PATH (server/data/bookings.db), STAFF_EMAILS (gate scanner users),
+#                         FIREBASE_PROJECT_ID (read from app/google-services.json when present)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN_DIR="$ROOT/server/run"
@@ -12,6 +13,14 @@ PID_FILE="$RUN_DIR/server.pid"
 LOG_FILE="$RUN_DIR/server.log"
 PORT="${PORT:-8080}"
 export DB_PATH="${DB_PATH:-$ROOT/server/data/bookings.db}"
+# Sign-in: use the Firebase project from the app's google-services.json, unless set already.
+# Without it the server runs in development mode (trusts the X-User-Id header).
+if [[ -z "${FIREBASE_PROJECT_ID:-}" && -f "$ROOT/app/google-services.json" ]]; then
+  FIREBASE_PROJECT_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["project_info"]["project_id"])' "$ROOT/app/google-services.json" 2>/dev/null || true)"
+fi
+export FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID:-}"
+# Emails allowed to use the gate scanner, comma-separated (e.g. STAFF_EMAILS=you@gmail.com).
+export STAFF_EMAILS="${STAFF_EMAILS:-}"
 mkdir -p "$RUN_DIR"
 
 for arg in "$@"; do
@@ -47,6 +56,7 @@ IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="sr
 URL="http://${IP:-127.0.0.1}:$PORT"
 echo "Server is up."
 echo "  Phones on the same Wi-Fi: $URL"
+if [[ -n "$FIREBASE_PROJECT_ID" ]]; then echo "  Sign-in: Firebase project $FIREBASE_PROJECT_ID; gate staff: ${STAFF_EMAILS:-(none, set STAFF_EMAILS)}"; else echo "  Sign-in: OFF (development mode, X-User-Id trusted)"; fi
 echo "  Logs: $LOG_FILE"
 echo "  Bookings database: $DB_PATH"
 

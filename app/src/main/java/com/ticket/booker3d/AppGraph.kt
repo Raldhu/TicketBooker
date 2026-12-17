@@ -1,5 +1,6 @@
 package com.ticket.booker3d
 
+import com.ticket.booker3d.data.Account
 import com.ticket.booker3d.data.BookingApi
 import com.ticket.booker3d.data.EventRepository
 import com.ticket.booker3d.data.FakeBookingApi
@@ -14,11 +15,22 @@ import kotlinx.coroutines.SupervisorJob
 /** Manual dependency wiring. Swap in Hilt when the app grows. */
 object AppGraph {
     /**
-     * Stand-in for the signed-in user until real login exists. Fake auth: sent to the server in the
-     * X-User-Id header. Random per install and kept in a file, so two phones are two people (one
-     * sees the other's hold as "held"), while one phone stays the same person across restarts.
+     * The current user: the Firebase uid when signed in. Without sign-in (no google-services.json,
+     * or the offline fake backend) it's [deviceId].
      */
-    val currentUserId: String by lazy {
+    val currentUserId: String get() = if (signInRequired) account.user.value?.uid ?: deviceId else deviceId
+
+    /** Sign-in with Google through Firebase. */
+    val account: Account by lazy { Account(appContext) }
+
+    /** Whether the app asks people to sign in (a Firebase build talking to the real server). */
+    val signInRequired: Boolean get() = !useFake && account.enabled
+
+    /**
+     * This install's random ID (`device-xxxxxxxx`), kept in a file. It was the user ID before login;
+     * on first sign-in, tickets bought under it move to the account.
+     */
+    val deviceId: String by lazy {
         val file = java.io.File(filesDir, "user-id")
         file.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
             ?: ("device-" + java.util.UUID.randomUUID().toString().take(8)).also { file.writeText(it) }
@@ -31,19 +43,28 @@ object AppGraph {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** One HTTP client (connection pool, WebSockets) for the whole app. */
-    private val httpClient by lazy { RemoteBookingApi.defaultClient(BuildConfig.BOOKING_BASE_URL) }
+    private val httpClient by lazy {
+        RemoteBookingApi.defaultClient(BuildConfig.BOOKING_BASE_URL, token = { if (signInRequired) account.token() else null })
+    }
 
     /** Chosen at build time: -PbookingBackend=remote (default) or fake. */
     val bookingApi: BookingApi by lazy {
         if (useFake) FakeBookingApi(scope = appScope, holdTtlMillis = DEMO_HOLD_TTL_MILLIS)
-        else RemoteBookingApi(BuildConfig.BOOKING_BASE_URL, currentUserId, appScope, httpClient)
+        else remoteApi
     }
 
+    /** The server connection, also used for account calls that aren't part of [BookingApi]. */
+    val remoteApi: RemoteBookingApi by lazy {
+        RemoteBookingApi(BuildConfig.BOOKING_BASE_URL, { currentUserId }, appScope, httpClient)
+    }
+
+    private lateinit var appContext: android.content.Context
     private lateinit var filesDir: java.io.File
     private lateinit var cacheDir: java.io.File
 
     /** Call once from the activity before using anything that touches storage. */
     fun init(context: android.content.Context) {
+        if (!::appContext.isInitialized) appContext = context.applicationContext
         if (!::filesDir.isInitialized) filesDir = context.applicationContext.filesDir
         if (!::cacheDir.isInitialized) cacheDir = context.applicationContext.cacheDir
     }

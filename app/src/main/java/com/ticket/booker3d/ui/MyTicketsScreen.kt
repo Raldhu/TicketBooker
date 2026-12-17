@@ -1,5 +1,8 @@
 package com.ticket.booker3d.ui
 
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import com.ticket.booker3d.AppGraph
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -79,6 +82,7 @@ fun MyTicketsScreen(
     onBack: () -> Unit,
     onBrowse: () -> Unit,
     onOpenScanner: () -> Unit = {},
+    onSignOut: () -> Unit = {},
     vm: TicketsViewModel = viewModel(factory = TicketsViewModel.Factory),
 ) {
     BackHandler(onBack = onBack)
@@ -121,12 +125,14 @@ fun MyTicketsScreen(
                         Text("TICKETBOOKER", style = MaterialTheme.typography.labelSmall, color = Gold)
                         Text("My tickets", style = MaterialTheme.typography.headlineMedium)
                     }
-                    TextButton(onClick = onOpenScanner) { Text("Gate") }
+                    if (ui.canScan) TextButton(onClick = onOpenScanner) { Text("Gate") }
                     if (ui.loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                     else TextButton(onClick = vm::refresh) { Text("Refresh") }
                 }
             }
-            item { YourId(vm.userId) }
+            item {
+                if (AppGraph.signInRequired) SignedIn(ui.email, onSignOut) else YourId(vm.userId)
+            }
             if (ui.offline) {
                 item {
                     Text(
@@ -188,19 +194,23 @@ fun MyTicketsScreen(
 
     ui.tickets.firstOrNull { it.bookingRef == transferRef }?.let { t ->
         var to by rememberSaveable(t.bookingRef) { mutableStateOf("") }
+        val byEmail = AppGraph.signInRequired
         AlertDialog(
             onDismissRequest = { transferRef = null },
             title = { Text("Send this ticket") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Enter the user ID shown at the top of their My tickets screen. The ticket moves to them, " +
-                            "and your copy of the code stops working.",
+                        (if (byEmail) "Enter the email they sign in to TicketBooker with (they need to have signed in once). "
+                        else "Enter the user ID shown at the top of their My tickets screen. ") +
+                            "The ticket moves to them, and your copy of the code stops working.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
                         value = to, onValueChange = { to = it.trim() }, singleLine = true,
-                        label = { Text("Their user ID") }, placeholder = { Text("device-…") },
+                        label = { Text(if (byEmail) "Their email" else "Their user ID") },
+                        placeholder = { Text(if (byEmail) "name@gmail.com" else "device-…") },
+                        keyboardOptions = KeyboardOptions(keyboardType = if (byEmail) KeyboardType.Email else KeyboardType.Text),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -209,6 +219,31 @@ fun MyTicketsScreen(
                 TextButton(enabled = to.isNotBlank(), onClick = { vm.transfer(t.bookingRef, to); transferRef = null }) { Text("Send") }
             },
             dismissButton = { TextButton(onClick = { transferRef = null }) { Text("Back") } },
+        )
+    }
+}
+
+/** The signed-in account, with sign-out. Your email is what a friend types to send you a ticket. */
+@Composable
+private fun SignedIn(email: String?, onSignOut: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Glass).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("SIGNED IN · FRIENDS SEND TICKETS TO", style = MaterialTheme.typography.labelSmall, color = TextLow)
+            Text(email ?: "…", style = MaterialTheme.typography.titleSmall)
+        }
+        TextButton(onClick = { confirm = true }) { Text("Sign out") }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Sign out?") },
+            text = { Text("Your tickets stay in your account; sign in again to see them.") },
+            confirmButton = { TextButton(onClick = { confirm = false; onSignOut() }) { Text("Sign out") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
     }
 }

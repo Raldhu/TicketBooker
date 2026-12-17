@@ -147,8 +147,20 @@ data class AuthenticateRequest(val approve: Boolean)
 @Serializable
 data class PaymentResponse(val payment: PaymentIntent, val ticket: Ticket? = null)
 
+/** [toUserId] is a user ID, or an email address of someone who has signed in before. */
 @Serializable
 data class TransferRequest(val toUserId: String)
+
+/** Who the server thinks you are (GET /me). */
+@Serializable
+data class MeResponse(val uid: String, val email: String? = null, val name: String? = null, val staff: Boolean = false, val signedIn: Boolean = false)
+
+/** Brings tickets bought before login (under this install's random ID) into the signed-in account. */
+@Serializable
+data class ClaimDeviceRequest(val deviceId: String)
+
+@Serializable
+data class ClaimDeviceResponse(val moved: Int)
 
 @Serializable
 data class ScanRequest(val code: String)

@@ -28,6 +28,11 @@ android {
         buildConfigField("String", "BOOKING_BACKEND", "\"$backend\"")
         buildConfigField("String", "BOOKING_BASE_URL", "\"$baseUrl\"")
 
+        // Firebase login settings, read from app/google-services.json (not committed). Without that
+        // file the app still builds and runs, without sign-in (each install gets a random user ID).
+        val firebase = firebaseConfig(file("google-services.json"), "com.ticket.booker3d")
+        for ((name, value) in firebase) buildConfigField("String", name, "\"$value\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -68,6 +73,13 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.client.websockets)
     implementation(libs.ktor.serialization.kotlinx.json)
+    // Login: Firebase Authentication, with Google sign-in through Android's Credential Manager.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
+    implementation(libs.kotlinx.coroutines.play.services)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -88,4 +100,31 @@ fun lanAddress(): String = try {
     }
 } catch (e: Exception) {
     "127.0.0.1"
+}
+
+/**
+ * The Firebase settings the app needs, taken from google-services.json for [packageName].
+ * Done here instead of with the google-services Gradle plugin, so the project also builds
+ * without the file (then every value is empty and the app runs without sign-in).
+ */
+fun firebaseConfig(json: File, packageName: String): Map<String, String> {
+    val empty = mapOf(
+        "FIREBASE_PROJECT_ID" to "", "FIREBASE_APP_ID" to "", "FIREBASE_API_KEY" to "", "FIREBASE_WEB_CLIENT_ID" to "",
+    )
+    if (!json.exists()) return empty
+    @Suppress("UNCHECKED_CAST")
+    val root = groovy.json.JsonSlurper().parse(json) as Map<String, Any?>
+    val project = root["project_info"] as Map<String, Any?>
+    val client = (root["client"] as List<Map<String, Any?>>).firstOrNull {
+        ((it["client_info"] as Map<String, Any?>)["android_client_info"] as Map<String, Any?>)["package_name"] == packageName
+    } ?: throw GradleException("google-services.json has no app for package $packageName")
+    val oauth = (client["oauth_client"] as List<Map<String, Any?>>?).orEmpty()
+    return mapOf(
+        "FIREBASE_PROJECT_ID" to project["project_id"].toString(),
+        "FIREBASE_APP_ID" to (client["client_info"] as Map<String, Any?>)["mobilesdk_app_id"].toString(),
+        "FIREBASE_API_KEY" to ((client["api_key"] as List<Map<String, Any?>>).first()["current_key"]).toString(),
+        // The "web" client (type 3): Google sign-in issues ID tokens for it, which Firebase accepts.
+        "FIREBASE_WEB_CLIENT_ID" to (oauth.firstOrNull { it["client_type"].toString() == "3" }?.get("client_id")?.toString()
+            ?: throw GradleException("google-services.json has no web client: enable Google sign-in in Firebase, then download it again")),
+    )
 }

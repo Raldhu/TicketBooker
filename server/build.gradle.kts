@@ -31,6 +31,8 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.logback.classic)
     implementation(libs.sqlite.jdbc)
+    implementation(libs.java.jwt) // checks Firebase sign-in tokens
+    implementation(libs.jwks.rsa) // fetches Google's public signing keys
 
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.content.negotiation)

@@ -5,6 +5,11 @@ import com.ticket.booker3d.data.FakeBookingApi
 import com.ticket.booker3d.server.db.SqliteBookingStore
 import org.slf4j.LoggerFactory
 import java.io.File
+import com.ticket.booker3d.server.auth.Authenticator
+import com.ticket.booker3d.server.auth.DevAuthenticator
+import com.ticket.booker3d.server.auth.FirebaseAuthenticator
+import com.ticket.booker3d.server.auth.InMemoryUserDirectory
+import com.ticket.booker3d.server.auth.UserDirectory
 import com.ticket.booker3d.tickets.TicketSigner
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
@@ -48,7 +53,7 @@ fun main() {
             simulateCrowd = System.getenv("SIMULATE_CROWD")?.toBooleanStrictOrNull() ?: true,
             signer = TicketSigner(signingKey(File(File(dbPath).absoluteFile.parentFile, "ticket-signing.key"))),
         )
-        module(engine)
+        module(engine, authenticator(), users = store)
     }.start(wait = true)
 }
 
@@ -67,7 +72,29 @@ private fun signingKey(file: File): ByteArray {
     return key
 }
 
-fun Application.module(engine: FakeBookingApi) {
+/**
+ * Firebase sign-in when FIREBASE_PROJECT_ID is set (the start script reads it from
+ * app/google-services.json); otherwise development mode, which trusts the X-User-Id header.
+ */
+private fun authenticator(): Authenticator {
+    val log = LoggerFactory.getLogger("TicketBooker")
+    val project = System.getenv("FIREBASE_PROJECT_ID")?.takeIf { it.isNotBlank() }
+    if (project == null) {
+        log.warn("No FIREBASE_PROJECT_ID: development mode, the X-User-Id header is trusted. Never expose this server.")
+        return DevAuthenticator
+    }
+    val staff = System.getenv("STAFF_EMAILS").orEmpty().split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    log.info("Sign-in: Firebase project $project; gate staff: ${staff.ifEmpty { setOf("(none)") }.joinToString()}")
+    return FirebaseAuthenticator(project, staff)
+}
+
+fun Application.module(
+    engine: FakeBookingApi,
+    auth: Authenticator = DevAuthenticator,
+    users: UserDirectory = InMemoryUserDirectory(),
+) {
+    attributes.put(AuthKey, auth)
+    attributes.put(UsersKey, users)
     install(CallLogging)
     install(ContentNegotiation) { json(Wire.json) }
     install(WebSockets) {
@@ -77,7 +104,7 @@ fun Application.module(engine: FakeBookingApi) {
     }
     install(StatusPages) {
         exception<MissingUserException> { call, _ ->
-            call.respond(HttpStatusCode.Unauthorized, ErrorResponse("NO_USER", "Send the ${Wire.USER_HEADER} header"))
+            call.respond(HttpStatusCode.Unauthorized, ErrorResponse("NOT_SIGNED_IN", "Sign in first (missing or expired login)"))
         }
         exception<BadRequestException> { call, e ->
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("BAD_REQUEST", e.message ?: "Bad request"))

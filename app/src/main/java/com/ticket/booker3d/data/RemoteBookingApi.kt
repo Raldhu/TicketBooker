@@ -1,6 +1,12 @@
 package com.ticket.booker3d.data
 
+import com.ticket.booker3d.api.ClaimDeviceRequest
+import com.ticket.booker3d.api.ClaimDeviceResponse
+import com.ticket.booker3d.api.MeResponse
 import com.ticket.booker3d.api.ScanRequest
+import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.plugin
+import io.ktor.http.HttpHeaders
 import com.ticket.booker3d.api.TransferRequest
 
 import android.util.Log
@@ -54,7 +60,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class RemoteBookingApi(
     private val baseUrl: String,
-    private val userId: String,
+    /** The current user's ID (the Firebase uid when signed in). Read on every call, since it can change. */
+    private val userId: () -> String,
     private val scope: CoroutineScope,
     private val client: HttpClient = defaultClient(baseUrl),
 ) : BookingApi {
@@ -105,7 +112,7 @@ class RemoteBookingApi(
     override suspend fun holdSeats(eventId: String, seatIds: List<String>, userId: String): HoldResult {
         val response = call {
             client.post("/events/$eventId/holds") {
-                header(Wire.USER_HEADER, userId)
+                header(Wire.USER_HEADER, userId())
                 contentType(ContentType.Application.Json)
                 setBody(HoldRequest(seatIds))
             }
@@ -129,7 +136,7 @@ class RemoteBookingApi(
     }
 
     override suspend fun tickets(userId: String): List<Ticket> {
-        val response = call { client.get("/me/tickets") { header(Wire.USER_HEADER, userId) } }
+        val response = call { client.get("/me/tickets") { header(Wire.USER_HEADER, userId()) } }
         if (response.status != HttpStatusCode.OK) throw unexpected(response)
         return response.body()
     }
@@ -182,7 +189,7 @@ class RemoteBookingApi(
     }
 
     override suspend fun activeHold(eventId: String, userId: String): Hold? {
-        val response = call { client.get("/events/$eventId/holds/active") { header(Wire.USER_HEADER, userId) } }
+        val response = call { client.get("/events/$eventId/holds/active") { header(Wire.USER_HEADER, userId()) } }
         return when (response.status) {
             HttpStatusCode.OK -> response.body<HoldResponse>().toLocalHold()
             HttpStatusCode.NoContent -> null
@@ -191,7 +198,7 @@ class RemoteBookingApi(
     }
 
     override suspend fun cancelBooking(bookingRef: String, userId: String): TicketActionResult = ticketAction {
-        client.post("/me/tickets/$bookingRef/cancel") { header(Wire.USER_HEADER, userId) }
+        client.post("/me/tickets/$bookingRef/cancel") { header(Wire.USER_HEADER, userId()) }
     }
 
     override suspend fun transferTicket(bookingRef: String, fromUserId: String, toUserId: String): TicketActionResult = ticketAction {
@@ -226,7 +233,27 @@ class RemoteBookingApi(
         return response.body()
     }
 
-    private fun HttpRequestBuilder.asUser() = header(Wire.USER_HEADER, userId)
+    private fun HttpRequestBuilder.asUser() = header(Wire.USER_HEADER, userId())
+
+    /** Who the server says we are, and whether we're gate staff. */
+    suspend fun me(): MeResponse {
+        val response = call { client.get("/me") { asUser() } }
+        if (response.status != HttpStatusCode.OK) throw unexpected(response)
+        return response.body()
+    }
+
+    /** Moves tickets bought under this install's old random ID into the signed-in account. */
+    suspend fun claimDevice(deviceId: String): Int {
+        val response = call {
+            client.post("/me/claim-device") {
+                asUser()
+                contentType(ContentType.Application.Json)
+                setBody(ClaimDeviceRequest(deviceId))
+            }
+        }
+        if (response.status != HttpStatusCode.OK) throw unexpected(response)
+        return response.body<ClaimDeviceResponse>().moved
+    }
 
     /** Expiry on this device's clock, so a phone with a wrong clock still counts down correctly. */
     private fun HoldResponse.toLocalHold() = hold.copy(expiresAtMillis = System.currentTimeMillis() + expiresInMillis)
@@ -245,7 +272,11 @@ class RemoteBookingApi(
     companion object {
         private const val TAG = "RemoteBookingApi"
 
-        fun defaultClient(baseUrl: String) = HttpClient(OkHttp) {
+        /**
+         * The app's HTTP client. With a [token] provider, every request (WebSocket handshakes
+         * included) gets `Authorization: Bearer <Firebase ID token>`, fetched just before sending.
+         */
+        fun defaultClient(baseUrl: String, token: (suspend () -> String?)? = null) = HttpClient(OkHttp) {
             expectSuccess = false
             defaultRequest { url(baseUrl) }
             install(HttpTimeout) {
@@ -256,6 +287,11 @@ class RemoteBookingApi(
             install(WebSockets) {
                 pingIntervalMillis = 15_000
                 contentConverter = KotlinxWebsocketSerializationConverter(Wire.json)
+            }
+        }.also { client ->
+            if (token != null) client.plugin(HttpSend).intercept { request ->
+                token()?.let { request.headers[HttpHeaders.Authorization] = "Bearer $it" }
+                execute(request)
             }
         }
     }

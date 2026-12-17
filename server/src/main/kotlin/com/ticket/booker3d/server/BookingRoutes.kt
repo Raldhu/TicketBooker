@@ -1,6 +1,13 @@
 package com.ticket.booker3d.server
 
 import com.ticket.booker3d.api.AuthenticateRequest
+import com.ticket.booker3d.api.ClaimDeviceRequest
+import com.ticket.booker3d.api.ClaimDeviceResponse
+import com.ticket.booker3d.api.MeResponse
+import com.ticket.booker3d.server.auth.AuthUser
+import com.ticket.booker3d.server.auth.Authenticator
+import com.ticket.booker3d.server.auth.DevAuthenticator
+import com.ticket.booker3d.server.auth.UserDirectory
 import com.ticket.booker3d.api.ScanRequest
 import com.ticket.booker3d.api.TransferRequest
 import com.ticket.booker3d.data.TicketActionResult
@@ -40,9 +47,17 @@ import io.ktor.server.websocket.webSocket
 
 class MissingUserException : RuntimeException()
 
-/** Fake auth: the caller says who they are. A real server reads the user from a verified JWT. */
-private fun ApplicationCall.userId(): String =
-    request.headers[Wire.USER_HEADER]?.takeIf { it.isNotBlank() } ?: throw MissingUserException()
+internal val AuthKey = io.ktor.util.AttributeKey<Authenticator>("authenticator")
+internal val UsersKey = io.ktor.util.AttributeKey<UserDirectory>("users")
+
+/** The signed-in caller (verified Firebase token, or X-User-Id in development mode); 401 if none. */
+private fun ApplicationCall.user(): AuthUser {
+    val user = application.attributes[AuthKey].authenticate(request.headers) ?: throw MissingUserException()
+    application.attributes[UsersKey].remember(user)
+    return user
+}
+
+private fun ApplicationCall.userId(): String = user().uid
 
 private val seatIdsByVenue: Map<String, Set<String>> = DemoData.venues.associate { v ->
     v.id to v.stands.flatMapTo(HashSet()) { s -> s.seats.map { it.id } }
@@ -256,6 +271,24 @@ fun Application.bookingRoutes(engine: FakeBookingApi) = routing {
         }
     }
 
+    // Who am I? Lets the app show your email and whether you're staff.
+    get("/me") {
+        val user = call.user()
+        val auth = call.application.attributes[AuthKey]
+        call.respond(MeResponse(user.uid, user.email, user.name, auth.isStaff(user), signedIn = auth !is DevAuthenticator))
+    }
+
+    // First sign-in: bring along tickets bought under this install's random ID (from before login).
+    post("/me/claim-device") {
+        val user = call.user()
+        val deviceId = call.receive<ClaimDeviceRequest>().deviceId
+        if (call.application.attributes[AuthKey] is DevAuthenticator || !Regex("device-[0-9a-f]{8}").matches(deviceId)) {
+            call.respond(HttpStatusCode.UnprocessableEntity, ErrorResponse("BAD_DEVICE", "Not a device ID"))
+            return@post
+        }
+        call.respond(ClaimDeviceResponse(engine.moveTickets(deviceId, user.uid)))
+    }
+
     route("/me/tickets") {
         get { call.respond(engine.tickets(call.userId())) }
 
@@ -278,14 +311,29 @@ fun Application.bookingRoutes(engine: FakeBookingApi) = routing {
         }
 
         post("/{ref}/transfer") {
-            val to = call.receive<TransferRequest>().toUserId
-            call.respondAction(engine.transferTicket(call.parameters["ref"].orEmpty(), call.userId(), to))
+            val user = call.user()
+            val to = call.receive<TransferRequest>().toUserId.trim()
+            // An email is looked up among people who've signed in; anything else is taken as a user ID.
+            val toUid = if ('@' in to) {
+                call.application.attributes[UsersKey].uidForEmail(to) ?: run {
+                    call.respond(
+                        HttpStatusCode.UnprocessableEntity,
+                        ErrorResponse("BAD_RECIPIENT", "No TicketBooker account uses $to. Ask them to sign in to the app once, then try again."),
+                    )
+                    return@post
+                }
+            } else to
+            call.respondAction(engine.transferTicketAs(call.parameters["ref"].orEmpty(), user.uid, toUid, fromLabel = user.email ?: user.uid))
         }
     }
 
-    // The gate. Fake auth like the rest: a real system would only accept scans from staff devices.
+    // The gate: staff only (STAFF_EMAILS on the server).
     post("/gate/scan") {
-        call.userId()
+        val user = call.user()
+        if (!call.application.attributes[AuthKey].isStaff(user)) {
+            call.respond(HttpStatusCode.Forbidden, ErrorResponse("NOT_STAFF", "Only staff accounts can scan tickets."))
+            return@post
+        }
         call.respond(engine.scanTicket(call.receive<ScanRequest>().code))
     }
 }

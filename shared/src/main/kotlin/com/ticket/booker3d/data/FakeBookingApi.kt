@@ -283,7 +283,11 @@ class FakeBookingApi(
         }
     }
 
-    override suspend fun transferTicket(bookingRef: String, fromUserId: String, toUserId: String): TicketActionResult {
+    override suspend fun transferTicket(bookingRef: String, fromUserId: String, toUserId: String): TicketActionResult =
+        transferTicketAs(bookingRef, fromUserId, toUserId, fromLabel = fromUserId)
+
+    /** [transferTicket], recording [fromLabel] (e.g. the sender's email) as who sent it. */
+    suspend fun transferTicketAs(bookingRef: String, fromUserId: String, toUserId: String, fromLabel: String): TicketActionResult {
         delay(latencyMillis)
         val to = toUserId.trim()
         return mutex.withLock {
@@ -294,7 +298,7 @@ class FakeBookingApi(
                 to == fromUserId ->
                     return@withLock TicketActionResult.Refused("BAD_RECIPIENT", "That's your own ID.")
             }
-            val moved = ticket.copy(issue = ticket.issue + 1, transferredFrom = fromUserId)
+            val moved = ticket.copy(issue = ticket.issue + 1, transferredFrom = fromLabel)
             store.updateTicket(moved, to)
             replaceLocked(moved)
             ticketOwners[bookingRef] = to
@@ -331,6 +335,24 @@ class FakeBookingApi(
                 }
             }
         }
+    }
+
+    /**
+     * Moves every ticket of [fromUserId] to [toUserId], keeping their codes. Used once when someone
+     * signs in for the first time, to bring along the tickets bought before login existed.
+     */
+    suspend fun moveTickets(fromUserId: String, toUserId: String): Int = mutex.withLock {
+        if (fromUserId == toUserId) return@withLock 0
+        val mine = tickets.filter { ticketOwners[it.bookingRef] == fromUserId }
+        for (t in mine) {
+            store.updateTicket(t, toUserId)
+            ticketOwners[t.bookingRef] = toUserId
+            if (t.isActive) feed(t.eventId).update { m ->
+                m + t.seats.map { it.seatId }.filter { m[it]?.userId == fromUserId && m[it]?.state == SeatClaim.State.BOOKED }
+                    .associateWith { SeatClaim(SeatClaim.State.BOOKED, toUserId) }
+            }
+        }
+        mine.size
     }
 
     /**
