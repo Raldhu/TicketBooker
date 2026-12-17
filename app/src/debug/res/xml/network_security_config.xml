@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: the dev server runs on plain HTTP at the computer's LAN address, which changes
+     between networks, so cleartext is allowed everywhere. Release builds use src/main's strict config. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

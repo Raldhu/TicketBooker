@@ -1,0 +1,417 @@
+# TicketBooker
+
+**Book stadium seats in 3D.** Pick an event, see the stadium from above, tap a stand for its prices and free seats, zoom in, check the view from any seat, hold seats in a basket, pay (test mode) and get a ticket with a QR code. Android app (Jetpack Compose + SceneView) with a Kotlin/Ktor backend.
+
+<p align="center">
+  <img src="docs/media/demo.gif" alt="Opening an event, choosing a stand, sliding along it and checking the view from a seat" width="270">
+</p>
+
+<p align="center"><sub>Higher-quality clip: <a href="docs/media/demo.mp4">demo.mp4</a></sub></p>
+
+| Events | Stadium overview | Stand info | Stand view |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/media/01-events.png" width="200"> | <img src="docs/media/02-overview.png" width="200"> | <img src="docs/media/03-stand-info.png" width="200"> | <img src="docs/media/04-stand-view.png" width="200"> |
+| **View from a seat** | **Basket and hold timer** | **Checkout (test mode)** | **Booked** |
+| <img src="docs/media/05-seat-view.png" width="200"> | <img src="docs/media/06-basket.png" width="200"> | <img src="docs/media/07-checkout.png" width="200"> | <img src="docs/media/08-booked.png" width="200"> |
+| **My tickets** | | | |
+| <img src="docs/media/09-my-tickets.png" width="200"> | | | |
+
+### Features
+
+- **3D stadium** built in code from a venue layout: stands in two tiers, corner stands with stairs and railings, roofs, floodlights, dugouts, a raised main stand. One stadium is imported from OpenStreetMap.
+- **Live seat map** over a WebSocket: free, held, booked, your hold and yours, updated as other people book.
+- **Stand view** with sliding along long stands and a "you are here" mini map; **seat view** to look around from any seat.
+- **Basket** of up to 6 seats with one shared hold timer, plus "find N seats together".
+- **Sandbox payments** modelled on real card processors: server-side pricing, declines, card verification, safe retries. Nothing is ever charged.
+- **My tickets** with QR codes, saved for offline use, expiring after the event.
+- **Rolling event dates** with countdowns, in the phone's time zone; event search.
+- **Ktor server** with SQLite, so bookings survive restarts; simulated crowd of other buyers.
+
+**Stack:** Kotlin · Jetpack Compose · Material 3 · SceneView/Filament · Ktor (server and client) · kotlinx.serialization · SQLite · ZXing.
+
+> **Development project only.** Login is fake, payments are a sandbox, ticket QR codes are not signed, and real stadium names (Wembley, FC Barcelona) are placeholders. See [Not production-ready yet](#not-production-ready-yet).
+
+---
+
+## Contents
+1. [Quick start](#quick-start)
+2. [Test data cheat sheet](#test-data-cheat-sheet): test cards, users, settings, error cases
+3. [How it works](#how-it-works)
+4. [REST and WebSocket API](#rest-and-websocket-api)
+5. [Database](#database)
+6. [What each file does](#what-each-file-does)
+7. [Tests](#tests)
+8. [Not production-ready yet](#not-production-ready-yet)
+9. [License](#license)
+
+---
+
+## Quick start
+
+The phone and the computer must be on the same Wi-Fi.
+
+```bash
+./scripts/start-server.sh             # build and start the server in the background, print its LAN URL
+./scripts/start-server.sh --install   # also build and install the app, pointed at that URL
+./scripts/stop-server.sh              # stop it
+./scripts/start-server.sh --reset-db  # delete all bookings (asks first; server must be stopped)
+```
+
+Run scripts with `./` (from the project root) or `./scripts/...`. Typing only `stop-server.sh` gives "command not found".
+
+- Server log: `server/build/run/server.log`
+- Database: `server/data/bookings.db`
+- Run every test: `./gradlew test`
+
+**App build options** (pass with `-P` to Gradle):
+
+| Option | Default | Meaning |
+|---|---|---|
+| `bookingBaseUrl` | `http://<this computer's LAN IP>:8080` | Server the app talks to |
+| `bookingBackend` | `remote` | `fake` runs the whole booking engine inside the app, no server needed |
+
+Example: `./gradlew :app:installDebug -PbookingBaseUrl=http://192.168.1.20:8080`
+
+---
+
+## Test data cheat sheet
+
+### Test cards
+
+Any **future** expiry date (e.g. `12/30`) and any **3-digit security code** (4 digits for Amex) work. In checkout you can tap a card in the list to fill the form.
+
+| Card number | Brand | What happens |
+|---|---|---|
+| `4242 4242 4242 4242` | Visa | Payment succeeds |
+| `5555 5555 5555 4444` | Mastercard | Payment succeeds |
+| `4000 0000 0000 3220` | Visa | Asks you to verify the payment (like 3-D Secure). **Approve payment** books the seats; **Fail verification** declines it |
+| `4000 0000 0000 0002` | Visa | Declined: "Your card was declined" |
+| `4000 0000 0000 9995` | Visa | Declined: "Your card has insufficient funds" |
+
+What the phone refuses before anything is sent:
+
+| You type | Message |
+|---|---|
+| Fewer than 12 digits | Enter the full card number |
+| A number failing the Luhn check (e.g. `4242 4242 4242 4241`) | That card number isn't valid |
+| A valid real card (e.g. `4111 1111 1111 1111`) | Test mode: use one of the test cards… Real cards are never charged |
+| A past expiry (e.g. `01/20`) | This card has expired |
+| Month 13 or a malformed date | Enter the expiry as MM/YY |
+| A wrong-length security code | Enter the 3-digit security code |
+
+**Card tokens.** The phone never sends a card number. It sends a token like `tok_test_approve_visa_4242`. The pattern is `tok_test_<outcome>_<brand>_<last4>`, with outcome one of `approve`, `authenticate`, `decline`, `insufficient_funds`. When testing the server with `curl` you can send these tokens directly. Any other token is declined.
+
+### Payment situations you can try
+
+| Do this | Result |
+|---|---|
+| Pay with a declined card, then a good one | First fails, seats stay held, second books |
+| Open checkout and wait for the hold timer to run out | Checkout closes: "hold expired… You weren't charged" |
+| Start checkout, add a seat from another device, then pay | Refused: "Your seats changed during checkout". Start checkout again for the new total |
+| Send the same payment request twice | Same booking returned, never charged twice (even after a server restart) |
+| Pay someone else's payment (another `X-User-Id`) | 403 NOT_YOURS |
+
+### Users
+
+Login is fake: the app sends `X-User-Id: me` on every request. With `curl`, use any user name, e.g. `-H "X-User-Id: alice"`. Different names act as different people (holds of one user show as "taken" to another).
+
+### Server settings (environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `8080` | Port |
+| `DB_PATH` | `data/bookings.db` (scripts use `server/data/bookings.db`) | SQLite file |
+| `HOLD_TTL_SECONDS` | `120` | How long a basket is held |
+| `SIMULATE_CROWD` | `true` | Fake other buyers holding and buying random seats, so the map moves. Set `false` for repeatable testing |
+
+Example: `HOLD_TTL_SECONDS=20 SIMULATE_CROWD=false ./scripts/start-server.sh` makes expiry easy to test.
+
+### Limits and rules
+
+- At most **6 seats** per basket (`MAX_SEATS_PER_HOLD`); a 7th gives 422 TOO_MANY_SEATS.
+- One basket per user per event. Adding seats keeps the original deadline.
+- Holding is all-or-nothing: if any seat is taken, none are held (409 SEAT_UNAVAILABLE lists which).
+- "Find N together" picks N adjacent seats in one row, preferring the middle of the row and rows about a third of the way up.
+
+### Events and venues
+
+| Event ID | Venue | Source |
+|---|---|---|
+| `ev-wembley` | Wembley Stadium (8 stands from OpenStreetMap + 8 generated corner stands) | Imported from OpenStreetMap, relation 12942436 |
+| 3 demo events | Generated placeholder stadium | Built in code (`DemoData`) |
+
+### Example `curl` session
+
+```bash
+B=http://localhost:8080; U="X-User-Id: alice"; J="Content-Type: application/json"
+curl -s $B/events
+curl -s -XPOST $B/events/ev-wembley/holds -H "$U" -H "$J" -d '{"seatIds":["west-stand-lower-R3-S1"]}'   # -> hold id H-…
+curl -s -XPOST $B/holds/H-5/payments -H "$U"                                                         # -> payment id pay-…
+curl -s -XPOST $B/payments/pay-6/confirm -H "$U" -H "$J" -d '{"cardToken":"tok_test_approve_visa_4242"}'
+curl -s $B/me/tickets -H "$U"
+```
+
+Seat IDs look like `<standId>-R<row>-S<seat>`, e.g. `north-stand-lower-R7-S62`.
+
+### Importing another stadium from OpenStreetMap
+
+```bash
+./scripts/import-osm-stadium.sh --name "Camp Nou"         # search by name
+./scripts/import-osm-stadium.sh --osm relation/12942436   # by OSM id
+./scripts/import-osm-stadium.sh --at 51.556,-0.2796       # by coordinates
+```
+
+Other options: `--id`, `--display-name`, `--max-rows`, `--out`, `--save-raw`, `--from-raw`, `--debug true`. The result goes to `shared/src/main/resources/venues/<id>.json` and is added to `index.json`. OpenStreetMap data is under the ODbL licence: keep the attribution the importer writes (the app shows it).
+
+---
+
+## How it works
+
+### Modules
+
+```
+┌─────────── :app (Android) ───────────┐        ┌──────── :server (Ktor, JVM) ────────┐
+│ Compose screens + ViewModels         │  HTTP  │ BookingRoutes (REST + WebSocket)    │
+│ SceneView 3D rendering               │◄──────►│ FakeBookingApi (booking engine)     │
+│ RemoteBookingApi / EventRepository   │   WS   │ SqliteBookingStore (database)       │
+└────────────────┬─────────────────────┘        │ OSM importer (command-line tool)    │
+                 │                              └───────────────┬─────────────────────┘
+                 └────────────── both use ──────────────────────┘
+                     :shared (plain Kotlin): models, wire format, booking engine,
+                     payments sandbox, venue data, 3D model (.glb) generation
+```
+
+- **`:shared`** is plain Kotlin, so the same code runs on the phone and the server: data models, the JSON wire format, the booking engine, the payment sandbox, venue layouts and the generator that turns a venue layout into a 3D model.
+- **`:server`** is a Ktor (Netty) server. It wraps the shared booking engine with HTTP routes, a WebSocket for live seat changes, and SQLite storage.
+- **`:app`** is the Android app: Jetpack Compose, MVVM with `StateFlow`, SceneView (Filament) for 3D, Ktor client with OkHttp.
+
+Versions: Kotlin 2.2.10, AGP 9.5.3, compileSdk 37, minSdk 24, Ktor 3.3.3, SceneView 3.6.0, kotlinx-serialization 1.9.0, coroutines 1.10.2, ZXing 3.5.3, sqlite-jdbc 3.49.1.0.
+
+### The booking flow, end to end
+
+1. **Event list.** `EventListScreen` loads `GET /events`.
+2. **Loading an event.** `EventLoaderViewModel` fetches the event with its venue layout (`GET /events/{id}`) and the venue's 3D model (`GET /venues/{id}/model.glb`). The server generates the model from the layout with `StadiumModelBuilder`, so 3D stands always line up with the seat IDs used for booking.
+3. **Overview.** `VenueScreen` shows the stadium from above in SceneView. A 2D overlay (`StadiumOverlay`) draws stand outlines and prices. Tapping a stand shows free seats and price. Taps are matched to stands with the app's own camera math (`Camera.kt`), not Filament picking.
+4. **Live seats.** `VenueViewModel` subscribes to `WS /events/{id}/seats/live`. The server pushes a map of seat → claim (HELD or BOOKED, and whether it's yours). Seats with no claim are free.
+5. **Stand view.** Tapping again zooms into the stand. `SeatModels` builds the seats with `SeatModelBuilder`, coloured by state (free, held, booked, yours, in your basket), in small blocks so a seat change rebuilds only its block (see *Seats and crowd* below).
+   - **Sliding along the stand.** Long stands (Wembley's sides are about 100 m) don't fit on screen, so dragging sideways slides the camera along the stand, up to both ends; the seats follow the finger. Pinch zooms. Opening another stand starts from its middle.
+   - **Mini map** (`StandMiniMap`). A small "YOU ARE HERE" map above the bottom panel shows every seat of the stand as a dot in its booking colour (booked and held dimmed), the pitch edge at the bottom, and a white frame around the part on screen. Tap or drag on it to jump there. Its left and right always match the screen's, for any stand. It hides while the basket or a booking confirmation is open.
+   - **Bottom panel.** The ⌄ handle folds the panel to one line; tapping the line opens it again. Picking another stand or seat opens it automatically.
+6. **Seat view.** Tapping a seat moves the camera to that seat's eye position so you see the pitch from there.
+7. **Basket.** "Hold" or "Add seat" calls `POST /events/{id}/holds`. The server keeps one basket per user per event, with one shared deadline (default 120 s). The app counts down; when the server's feed shows your hold vanished, the app knows it expired.
+8. **Checkout** (see below). A successful payment turns the hold into a booking and returns a `Ticket`.
+9. **My tickets.** `GET /me/tickets`. The app keeps a JSON copy (`TicketStore`) so tickets show offline. Each ticket has a QR code drawn with ZXing (payload `TICKETBOOKER|ref|eventId|seatIds`).
+
+### Checkout and payments
+
+Modelled on how real processors such as Stripe work, so a real provider can replace the fake one without changing the screens much:
+
+```
+App                                     Server
+ │ POST /holds/{id}/payments  ───────►  startPayment: prices the basket itself, creates PaymentIntent
+ │ ◄─────── PaymentIntent(amount)        (status REQUIRES_PAYMENT)
+ │ TestCards.tokenize(number, exp, cvc)   ← card checked on the phone, only a token leaves it
+ │ POST /payments/{id}/confirm {token} ►  checks hold still exists, unexpired, same seats
+ │                                        FakePaymentGateway.charge(token):
+ │ ◄── SUCCEEDED + Ticket                   approve       → book seats (one DB transaction)
+ │ ◄── REQUIRES_ACTION                      authenticate  → wait for verify step
+ │ ◄── FAILED + reason                      decline / insufficient funds → hold kept, retry allowed
+ │ POST /payments/{id}/authenticate ──►  approve → book; refuse → FAILED
+```
+
+Safety rules in the engine:
+- The amount always comes from the server.
+- The hold is checked before every charge, so an expired or changed basket is never charged.
+- A payment that already succeeded returns the same result when repeated (safe retries).
+- The booking, its payment record and the hold's removal are written in one database transaction.
+
+### The booking engine (`FakeBookingApi`)
+
+The same class runs inside the server (with `SqliteBookingStore`) and inside the app in `fake` mode (with `NoBookingStore`). It:
+- keeps holds, bookings, payments and one live `StateFlow` of seat claims per event, all guarded by one `Mutex`;
+- schedules an expiry job per hold;
+- writes to the store **before** changing memory, so a failed write leaves state unchanged;
+- on start, reloads bookings, payments and still-valid holds, and drops holds that expired while the server was down;
+- optionally runs a "crowd" that holds and buys random seats, so the map looks alive.
+
+### 3D rendering
+
+- **Models** are generated, not downloaded: `GlbWriter` writes glTF binary files. `StadiumModelBuilder` makes the stadium (stands, corners, roofs, pitch, masts, dugouts) and `SeatModelBuilder` makes the seats.
+- **Seats and crowd.**
+  - *Two levels of detail.* The stand you're browsing or sitting in (and the other tier of that side) gets detailed seats and people: bucket seats with armrests, and spectators with legs, arms, head and hair, some with a team scarf, leaning in or cheering (~150 triangles each, the same person per seat every time). Everything else, including the whole overview, stays simple boxes (~20 triangles), so the overview costs no more. Still stylised; photo-real people would need artist-made models.
+  - *Blocks.* Each stand is split into blocks of up to 6 rows × 32 seats (about 190 seats), each its own small model (Wembley: 170 blocks). When a seat is held or booked only its block is rebuilt and reloaded, not the whole stand. Changes are checked every 0.3 s. One object per seat (20,000+) would cost more to draw than it saves.
+  - *One draw call per block.* Colours are stored per vertex (`COLOR_0`) with one shared material, so a block draws in one go whatever its mix of shirts, skin and status colours.
+- **Corner stands** (`CornerStands`) fill each corner with a bookable stand per tier. Their rows get longer as they rise, following the neighbouring stands' ends, and a stair aisle with a handrail runs up each side to separate them from the side stands.
+- **Dugouts** sit on the main side (the long side whose lower tier costs most), between the touchline and the advertising boards, either side of halfway. Each has a tinted roof, glass ends, bench seats with substitutes (generic red and white kits, the same for every event) and staff, and a dashed technical area on the grass. The fourth official's desk is at halfway.
+- **Raised main stand.** So the dugouts don't block the front rows, every tier on the main side is lifted until a front-row spectator's eyes are 2.3 m above the dugout roofs (2.5 m higher at Wembley and the demo stadium). Other sides keep their height; corner stands next to the main side sit halfway between. Sizes and the clearance are in `Dugouts.kt`; raise `CLEARANCE` there to lift the stand further. This applies to imported stadiums too.
+- **SceneView** renders them on a `TextureSurface` with night lighting. Note: SceneView's `Scale(x = 1f)` means (1, 0, 0) and flattens a model; always pass `Scale(1f, 1f, 1f)`.
+- **Camera** (`Camera.kt`) holds orbit, stand and seat camera positions (the stand pose takes a `slide` offset along the stand, limited by `standSlideLimit`), moves between them smoothly (`CameraPose.blend` orbits around a gliding target, with no hop), fits the overview to each venue's size (`venueExtent`), and projects screen taps into the world (vertical FOV 55°, near plane 0.3).
+
+### Networking
+
+- The app's base URL is fixed at build time (`BuildConfig.BOOKING_BASE_URL`). By default Gradle finds the computer's LAN IP, so the phone works over Wi-Fi without USB.
+- Debug builds allow plain HTTP to any address (`app/src/debug/res/xml/network_security_config.xml`). Release builds allow it only to `localhost`, `127.0.0.1` and the emulator's `10.0.2.2`; everything else needs HTTPS.
+
+---
+
+## REST and WebSocket API
+
+Every request carries `X-User-Id` (fake login). JSON everywhere.
+
+| Method and path | Body | Responses |
+|---|---|---|
+| `GET /health` | | 200 |
+| `GET /events` | | 200 list of events |
+| `GET /events/{eventId}` | | 200 event with its venue layout (with OSM attribution if imported), 404 |
+| `GET /venues/{venueId}` | | 200 venue layout |
+| `GET /venues/{venueId}/model.glb` | | 200 binary 3D model (cached) |
+| `GET /events/{eventId}/seats` | | 200 snapshot of seat claims |
+| `WS /events/{eventId}/seats/live` | | stream of seat-claim updates |
+| `GET /events/{eventId}/holds/active` | | 200 your active basket, 204 none |
+| `POST /events/{eventId}/holds` | `{"seatIds":[…]}` | 201 hold · 409 SEAT_UNAVAILABLE (+seatIds) · 422 TOO_MANY_SEATS (+max) |
+| `DELETE /holds/{holdId}` | | 204 |
+| `DELETE /holds/{holdId}/seats/{seatId}` | | 200 remaining hold · 204 basket now empty |
+| `POST /holds/{holdId}/payments` | | 201 PaymentIntent · 410 HOLD_EXPIRED |
+| `POST /payments/{paymentId}/confirm` | `{"cardToken":"…"}` | 200 PaymentResponse (SUCCEEDED / REQUIRES_ACTION / FAILED) · 410 HOLD_EXPIRED · 409 BASKET_CHANGED · 403 · 404 |
+| `POST /payments/{paymentId}/authenticate` | `{"approve":true}` | same as confirm |
+| `GET /me/tickets` | | 200 your tickets, newest first |
+
+The full contract is documented in `shared/.../api/WireFormat.kt`.
+
+---
+
+## Database
+
+SQLite at `server/data/bookings.db`, in WAL mode with foreign keys on. The schema is upgraded automatically on start using `PRAGMA user_version` (current version 2).
+
+| Table | Holds |
+|---|---|
+| `counters` | Next ID for holds, payments and booking refs (never repeat, even after restart) |
+| `bookings` | One row per booking: ref, user, event, total, time, full ticket JSON |
+| `booked_seats` | Seat ownership; primary key (event, seat) so the database itself refuses a double sale. Deleted with its booking |
+| `holds`, `held_seats` | Open baskets with deadline and seat order |
+| `payments` | Every checkout and its latest status (including declines), with the PaymentIntent JSON |
+
+Look inside with `sqlite3 server/data/bookings.db` (stop the server before editing by hand; it keeps state in memory).
+
+---
+
+## What each file does
+
+### Project root and scripts
+
+| File | Purpose |
+|---|---|
+| `settings.gradle.kts` | Declares the modules `:app`, `:shared`, `:server` |
+| `gradle/libs.versions.toml` | All library versions in one place |
+| `app/build.gradle.kts` | Android build; works out the LAN IP for `BOOKING_BASE_URL`; `bookingBackend` switch |
+| `server/build.gradle.kts` | Server build; `installDist`; `importOsmStadium` task |
+| `shared/build.gradle.kts` | Plain Kotlin library used by both |
+| `scripts/start-server.sh` | Builds and starts the server in the background, waits for `/health`, prints the LAN URL; `--install`, `--reset-db` |
+| `scripts/stop-server.sh` | Stops the server by its saved process ID (forces after 10 s) |
+| `scripts/import-osm-stadium.sh` | Runs the OpenStreetMap importer |
+
+### `:shared`: `shared/src/main/kotlin/com/example/ticketbooker/`
+
+| File | Purpose |
+|---|---|
+| `model/Models.kt` | Core types: `Event`, `Venue`, `Stand`, `Seat`, sides and tiers |
+| `api/WireFormat.kt` | JSON types sent between app and server (DTOs, requests, responses, errors), the shared `Json` settings, the full endpoint list |
+| `data/BookingApi.kt` | The booking contract both sides implement: holds, baskets, payments, tickets. Also `Hold`, `HoldResult`, `Ticket`, `TicketSeat`, `SeatClaim`, and the `payWithTestCard` helper |
+| `data/FakeBookingApi.kt` | The booking engine: baskets, expiry timers, payments, bookings, live seat feeds, crowd simulation. `Tickets.describe` builds a ticket from seat IDs |
+| `data/BookingStore.kt` | Storage interface the engine writes through (`StoredState`); `NoBookingStore` keeps nothing |
+| `data/Dugouts.kt` | Dugout size and position, which side is the main side, and lifting that side's stands so front rows see over the dugouts (applied to every venue at load) |
+| `data/CornerStands.kt` | Generates a bookable corner stand per tier in each of the four corners, between the side and goal-end stands (added to every venue at load) |
+| `data/SeatFinder.kt` | "Find N together": best block of adjacent free seats |
+| `data/DemoData.kt` | Built-in demo events and stadium, plus imported venues loaded from resources |
+| `data/VenueBuilder.kt` | Turns a compact venue description (stands, rows, seats per row) into full seats with IDs and 3D positions |
+| `payments/Payments.kt` | Payment sandbox: `PaymentIntent`, `PaymentStatus`, `PaymentResult`, the test cards and on-phone card checks (`TestCards.tokenize`, Luhn, brand), and `FakePaymentGateway` |
+| `geometry/Vec3.kt` | Small 3D vector type (X along pitch, Y up, Z across, metres) |
+| `geometry/StadiumGeometry.kt` | Layout of the generated placeholder stadium |
+| `geometry/BowlGeometry.kt` | Derived shapes: corner sections, roofs, terrace steps |
+| `model3d/GlbWriter.kt` | Minimal glTF 2.0 binary writer (nodes, meshes, materials, optional per-vertex colours) |
+| `model3d/StadiumModelBuilder.kt` | Builds the venue's static 3D model from its layout |
+| `model3d/SeatModelBuilder.kt` | Builds a block of seats as a model, simple or detailed (bucket seats, seated people), coloured per vertex |
+| `resources/venues/index.json` | List of imported venues |
+| `resources/venues/wembley.json` | Wembley imported from OpenStreetMap: layout, event, source and licence |
+
+### `:server`: `server/src/main/kotlin/com/example/ticketbooker/`
+
+| File | Purpose |
+|---|---|
+| `server/Application.kt` | Entry point: reads environment variables, opens the database, creates the engine, starts Ktor, closes the database on shutdown |
+| `server/BookingRoutes.kt` | All HTTP routes and the seat WebSocket; checks who owns a hold or payment; maps results to status codes; caches generated models |
+| `server/db/SqliteBookingStore.kt` | SQLite implementation of `BookingStore`: schema migrations, transactions, loading state at startup |
+| `osm/OsmImporter.kt` | Command-line importer: finds a stadium (name, ID or coordinates) via Nominatim, downloads its surroundings via Overpass (falls back to the main OSM API), writes a venue file |
+| `osm/StadiumAnalysis.kt` | Geometry: finds the pitch, fits a rectangle, measures how deep each side's stands are, plans stands, tiers and prices |
+| `resources/logback.xml` | Logging setup |
+
+### `:app`: `app/src/main/java/com/example/ticketbooker/`
+
+| File | Purpose |
+|---|---|
+| `MainActivity.kt` | Starts the app; simple saved back stack between Events, Event and My tickets screens |
+| `AppGraph.kt` | Creates and shares the HTTP client, booking API, repository and ticket cache (manual dependency injection) |
+| `data/RemoteBookingApi.kt` | `BookingApi` over HTTP and WebSocket; maps status codes to results; reconnects the seat feed |
+| `data/EventRepository.kt` | Loads events, venues and 3D models from the server (`Remote…`) or the built-in demo (`Local…`) |
+| `data/TicketStore.kt` | Offline copy of tickets in `tickets.json` (atomic writes, merged with the server's list) |
+| `ui/EventListScreen.kt` | Event list, "My tickets" button, server-unreachable hint |
+| `ui/EventsViewModels.kt` | Loading states for the event list and for opening one event (event + venue + model) |
+| `ui/VenueScreen.kt` | The 3D screen: top bar, hold timer banner, stand, seat, basket and booked cards, opens checkout |
+| `ui/VenueViewModel.kt` | All 3D-screen state: camera mode, seat statuses from the live feed, basket and timer, find-together, checkout steps |
+| `ui/StandMiniMap.kt` | "You are here" map in the stand view: seat dots by status, the on-screen frame, tap or drag to jump |
+| `ui/CheckoutSheet.kt` | Test-mode checkout: order summary, card form with formatting, test card list, processing and verify steps |
+| `ui/MyTicketsScreen.kt` | Ticket list; tap to show the QR code; offline label |
+| `ui/TicketsViewModel.kt` | Shows cached tickets first, then the server's, and saves the merge |
+| `ui/theme/Color.kt`, `Theme.kt`, `Type.kt` | Dark night-stadium theme, colours and fonts |
+| `render/StadiumScene.kt` | SceneView setup: loads models, lighting, camera, handles taps |
+| `render/Camera.kt` | Camera positions (overview, stand with sliding, seat), smooth transitions, fit-to-venue, tap-to-world math |
+| `render/SeatModels.kt` | Splits stands into seat blocks, picks each seat's look and detail level, and rebuilds only blocks that changed |
+| `render/StadiumOverlay.kt` | 2D layer over the 3D view: sky, stand highlights, price labels; booking colours (`SceneColors`) |
+| `AndroidManifest.xml` | Permissions (internet) and network security config |
+| `res/xml/network_security_config.xml` | Release: HTTPS, except plain HTTP to localhost and the emulator host |
+| `debug/res/xml/network_security_config.xml` | Debug: allows plain HTTP to the dev server |
+
+---
+
+## Tests
+
+`./gradlew test` runs 70 tests:
+
+| File | Covers |
+|---|---|
+| `shared/.../data/FakeBookingApiTest.kt` | Baskets, all-or-nothing holds, 6-seat cap, removing seats, expiry, tickets |
+| `shared/.../data/EventScheduleTest.kt` | Rolling dates, occurrence IDs, ticket expiry |
+| `app/.../ui/EventTimeTest.kt` | "Today · 21:00 IST" labels and countdowns |
+| `app/.../ui/EventSearchTest.kt` | Event search ignores case, accents and word order |
+| `shared/.../data/CornerStandsTest.kt` | Four corners per tier, inside the bowl, no seat overlaps |
+| `shared/.../data/SeatFinderTest.kt` | Find-together picks |
+| `shared/.../model3d/GlbTest.kt` | Generated models are valid; imported venues load; a seat block is one draw call and detail costs more |
+| `shared/.../payments/PaymentsTest.kt` | Card checks, every test card's outcome, expired and changed baskets never charged, repeated payments |
+| `server/.../BookingRoutesTest.kt` | HTTP routes end to end, including payments and ownership checks |
+| `server/.../db/PersistenceTest.kt` | Bookings, holds and payments survive restarts; the database refuses double sales |
+| `server/.../osm/StadiumAnalysisTest.kt` | Stadium analysis on synthetic shapes |
+| `app/.../ui/VenueViewModelTest.kt` | Screen logic: basket, find-together, checkout (decline, verify, bad card, expiry), server down |
+
+---
+
+## Not production-ready yet
+
+| Area | Now | Needed |
+|---|---|---|
+| Login | `X-User-Id` header, trusted blindly | Google sign-in (Credential Manager) with server-side token checks, or Firebase Auth |
+| Payments | Sandbox | A real provider (Stripe, Adyen…) via its app library and server confirmation |
+| Tickets | QR not signed | Sign the QR payload on the server and check it at the gate |
+| Names and data | Real stadium and club names as placeholders | Licensing; keep OSM attribution (ODbL) |
+| Package | `com.example.ticketbooker` | Your own package name before release |
+| Transport | HTTP in debug | HTTPS |
+
+---
+
+## License
+
+The code is under the [MIT License](LICENSE), © 2026 Raldhu.
+
+Exceptions:
+- `shared/src/main/resources/venues/wembley.json` is derived from OpenStreetMap, © OpenStreetMap contributors, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Keep the attribution (the app shows it in the 3D view).
+- Real club, competition and stadium names are placeholders for demonstration only and belong to their owners. The licence grants no rights to them.

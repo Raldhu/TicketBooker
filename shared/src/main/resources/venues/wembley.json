@@ -1,0 +1,136 @@
+{
+    "venue": {
+        "id": "wembley",
+        "name": "Wembley Stadium",
+        "stands": [
+            {
+                "id": "north-stand-lower",
+                "name": "North Stand · Lower",
+                "side": "NORTH",
+                "tier": 0,
+                "alongMin": -50.0,
+                "alongMax": 49.54195,
+                "rows": 20,
+                "seatsPerRow": 124,
+                "startDepth": 12.343016,
+                "startHeight": 0.8,
+                "price": 120
+            },
+            {
+                "id": "north-stand-upper",
+                "name": "North Stand · Upper",
+                "side": "NORTH",
+                "tier": 1,
+                "alongMin": -50.0,
+                "alongMax": 49.54195,
+                "rows": 20,
+                "seatsPerRow": 124,
+                "startDepth": 31.843016,
+                "startHeight": 13.3,
+                "price": 85
+            },
+            {
+                "id": "south-stand-lower",
+                "name": "South Stand · Lower",
+                "side": "SOUTH",
+                "tier": 0,
+                "alongMin": -50.0,
+                "alongMax": 49.54195,
+                "rows": 20,
+                "seatsPerRow": 124,
+                "startDepth": 11.341749,
+                "startHeight": 0.8,
+                "price": 110
+            },
+            {
+                "id": "south-stand-upper",
+                "name": "South Stand · Upper",
+                "side": "SOUTH",
+                "tier": 1,
+                "alongMin": -50.0,
+                "alongMax": 49.54195,
+                "rows": 20,
+                "seatsPerRow": 124,
+                "startDepth": 30.84175,
+                "startHeight": 13.3,
+                "price": 75
+            },
+            {
+                "id": "east-stand-lower",
+                "name": "East Stand · Lower",
+                "side": "EAST",
+                "tier": 0,
+                "alongMin": -31.0,
+                "alongMax": 30.327826,
+                "rows": 20,
+                "seatsPerRow": 76,
+                "startDepth": 11.617517,
+                "startHeight": 0.8,
+                "price": 65
+            },
+            {
+                "id": "east-stand-upper",
+                "name": "East Stand · Upper",
+                "side": "EAST",
+                "tier": 1,
+                "alongMin": -31.0,
+                "alongMax": 30.327826,
+                "rows": 20,
+                "seatsPerRow": 76,
+                "startDepth": 31.117517,
+                "startHeight": 13.3,
+                "price": 45
+            },
+            {
+                "id": "west-stand-lower",
+                "name": "West Stand · Lower",
+                "side": "WEST",
+                "tier": 0,
+                "alongMin": -31.0,
+                "alongMax": 30.327826,
+                "rows": 20,
+                "seatsPerRow": 76,
+                "startDepth": 11.72736,
+                "startHeight": 0.8,
+                "price": 65
+            },
+            {
+                "id": "west-stand-upper",
+                "name": "West Stand · Upper",
+                "side": "WEST",
+                "tier": 1,
+                "alongMin": -31.0,
+                "alongMax": 30.327826,
+                "rows": 20,
+                "seatsPerRow": 76,
+                "startDepth": 31.22736,
+                "startHeight": 13.3,
+                "price": 45
+            }
+        ],
+        "attribution": "Venue shape © OpenStreetMap contributors (ODbL)"
+    },
+    "events": [
+        {
+            "id": "ev-wembley",
+            "title": "Wembley Stadium Showcase",
+            "subtitle": "Exhibition match",
+            "dateLabel": "Sat, 12 Jun · 20:00",
+            "category": "Football",
+            "homeTeam": "Home XI",
+            "awayTeam": "Away XI"
+        }
+    ],
+    "source": {
+        "url": "https://www.openstreetmap.org/relation/12942436",
+        "license": "ODbL 1.0 (https://www.openstreetmap.org/copyright)",
+        "fetchedAt": "2026-12-16T11:35:57.718034702Z",
+        "realCapacity": null,
+        "modelledSeats": 16000,
+        "notes": [
+            "Pitch measured at 115 x 69 m; drawn as the standard 105 x 68 m.",
+            "Stand depth from the stadium building's inner and outer edges.",
+            "Rows capped at 20 per tier to keep the 3D view fast."
+        ]
+    }
+}
