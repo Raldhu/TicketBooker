@@ -7,13 +7,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.ticketbooker"
+    namespace = "com.ticket.booker3d"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.ticketbooker"
+        applicationId = "com.ticket.booker3d"
         minSdk = 24
         targetSdk = 37
         versionCode = 1

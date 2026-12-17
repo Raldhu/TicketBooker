@@ -2,7 +2,7 @@
 # Stops the server started by start-server.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PID_FILE="$ROOT/server/build/run/server.pid"
+PID_FILE="$ROOT/server/run/server.pid"
 
 if [[ ! -f "$PID_FILE" ]]; then echo "Server is not running (no pid file)."; exit 0; fi
 PID="$(cat "$PID_FILE")"

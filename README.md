@@ -66,7 +66,7 @@ The phone and the computer must be on the same Wi-Fi.
 
 Run scripts with `./` (from the project root) or `./scripts/...`. Typing only `stop-server.sh` gives "command not found".
 
-- Server log: `server/build/run/server.log`
+- Server log: `server/run/server.log`
 - Database: `server/data/bookings.db`
 - Run every test: `./gradlew test`
 
@@ -331,7 +331,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `scripts/stop-server.sh` | Stops the server by its saved process ID (forces after 10 s) |
 | `scripts/import-osm-stadium.sh` | Runs the OpenStreetMap importer |
 
-### `:shared`: `shared/src/main/kotlin/com/example/ticketbooker/`
+### `:shared`: `shared/src/main/kotlin/com/ticket/booker3d/`
 
 | File | Purpose |
 |---|---|
@@ -356,7 +356,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `resources/venues/index.json` | List of imported venues |
 | `resources/venues/wembley.json` | Wembley imported from OpenStreetMap: layout, event, source and licence |
 
-### `:server`: `server/src/main/kotlin/com/example/ticketbooker/`
+### `:server`: `server/src/main/kotlin/com/ticket/booker3d/`
 
 | File | Purpose |
 |---|---|
@@ -367,7 +367,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `osm/StadiumAnalysis.kt` | Geometry: finds the pitch, fits a rectangle, measures how deep each side's stands are, plans stands, tiers and prices |
 | `resources/logback.xml` | Logging setup |
 
-### `:app`: `app/src/main/java/com/example/ticketbooker/`
+### `:app`: `app/src/main/java/com/ticket/booker3d/`
 
 | File | Purpose |
 |---|---|
@@ -427,7 +427,6 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | Payments | Sandbox | A real provider (Stripe, Adyen…) via its app library and server confirmation |
 | Gate | Signed codes, but any user can scan | Only staff accounts may call `/gate/scan` |
 | Names and data | Real stadium and club names as placeholders | Licensing; keep OSM attribution (ODbL) |
-| Package | `com.example.ticketbooker` | Your own package name before release |
 | Transport | HTTP in debug | HTTPS |
 
 ---

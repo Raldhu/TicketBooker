@@ -7,7 +7,7 @@
 #                         DB_PATH (server/data/bookings.db)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-RUN_DIR="$ROOT/server/build/run"
+RUN_DIR="$ROOT/server/run"
 PID_FILE="$RUN_DIR/server.pid"
 LOG_FILE="$RUN_DIR/server.log"
 PORT="${PORT:-8080}"

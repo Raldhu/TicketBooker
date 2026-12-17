@@ -17,7 +17,7 @@ kotlin {
 }
 
 application {
-    mainClass.set("com.example.ticketbooker.server.ApplicationKt")
+    mainClass.set("com.ticket.booker3d.server.ApplicationKt")
 }
 
 dependencies {
@@ -43,6 +43,6 @@ tasks.register<JavaExec>("importOsmStadium") {
     group = "application"
     description = "Imports a stadium's shape from OpenStreetMap into shared/src/main/resources/venues."
     classpath = sourceSets["main"].runtimeClasspath
-    mainClass.set("com.example.ticketbooker.osm.OsmImporterKt")
+    mainClass.set("com.ticket.booker3d.osm.OsmImporterKt")
     workingDir = rootDir
 }

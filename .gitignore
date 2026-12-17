@@ -34,6 +34,7 @@ google-services.json
 # --- Server runtime data ---
 # Bookings database (SQLite + WAL files) and the run folder with pid and log
 server/data/
+server/run/
 *.db
 *.db-wal
 *.db-shm

@@ -404,7 +404,7 @@ If anything fails in step 7, nothing is saved and the seats stay held until the 
 
 ## Part 6: Every file explained
 
-Paths are shortened. `app/...` means `app/src/main/java/com/example/ticketbooker/`. `shared/...` and `server/...` mean `<module>/src/main/kotlin/com/example/ticketbooker/`.
+Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `shared/...` and `server/...` mean `<module>/src/main/kotlin/com/ticket/booker3d/`.
 
 ### 6.1 Root and build files
 
@@ -426,7 +426,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/example/ticketbooker
 
 | File | What it does |
 |---|---|
-| `start-server.sh` | Builds the server, starts it in the background, waits until `/health` answers, and prints the Wi-Fi address phones should use. `--install` also builds and installs the app for that address. `--reset-db` deletes all bookings (after asking). Saves the process ID in `server/build/run/server.pid` and logs in `server.log`. |
+| `start-server.sh` | Builds the server, starts it in the background, waits until `/health` answers, and prints the Wi-Fi address phones should use. `--install` also builds and installs the app for that address. `--reset-db` deletes all bookings (after asking). Saves the process ID in `server/run/server.pid` and logs in `server.log` (outside `build/`, so `./gradlew clean` can't lose track of a running server). |
 | `stop-server.sh` | Stops the server started by the script, using the saved process ID. |
 | `import-osm-stadium.sh` | Runs the OpenStreetMap importer, e.g. `./scripts/import-osm-stadium.sh --name "Wembley Stadium"`. |
 
