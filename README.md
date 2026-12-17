@@ -15,8 +15,8 @@
 | <img src="docs/media/01-events.png" width="200"> | <img src="docs/media/02-overview.png" width="200"> | <img src="docs/media/03-stand-info.png" width="200"> | <img src="docs/media/04-stand-view.png" width="200"> |
 | **View from a seat** | **Basket and hold timer** | **Checkout (test mode)** | **Booked** |
 | <img src="docs/media/05-seat-view.png" width="200"> | <img src="docs/media/06-basket.png" width="200"> | <img src="docs/media/07-checkout.png" width="200"> | <img src="docs/media/08-booked.png" width="200"> |
-| **My tickets** | | | |
-| <img src="docs/media/09-my-tickets.png" width="200"> | | | |
+| **My tickets** | **Sign in** | **Sign up** | |
+| <img src="docs/media/09-my-tickets.png" width="200"> | <img src="docs/media/00-sign-in.png" width="200"> | <img src="docs/media/00-sign-up.png" width="200"> | |
 
 ### Features
 
@@ -25,9 +25,10 @@
 - **Stand view** with sliding along long stands and a "you are here" mini map; **seat view** to look around from any seat.
 - **Basket** of up to 6 seats with one shared hold timer, plus "find N seats together".
 - **Sandbox payments** modelled on real card processors: server-side pricing, declines, card verification, safe retries. Nothing is ever charged.
+- **Sign-in** with Google or email and password (sign-up page, password reset, email confirmation), checked by the server on every request.
 - **My tickets** with **signed QR codes**, saved for offline use, expiring after the event.
-- **Cancel and refund** before kick-off, and **transfer** a ticket to another user (the old copy stops working).
-- **Gate scanner** for staff: camera or typed code; admits each ticket once and spots forged, cancelled and transferred-away codes.
+- **Cancel and refund** before kick-off, and **transfer** a ticket to someone by their email address (the old copy stops working).
+- **Gate scanner** for staff only (`STAFF_EMAILS`): camera or typed code; admits each ticket once and spots forged, cancelled and transferred-away codes.
 - **Stadium models saved on the phone**, downloaded again only when they change.
 - **Rolling event dates** with countdowns, in the phone's time zone; event search.
 - **Ktor server** with SQLite, so bookings survive restarts; simulated crowd of other buyers.
@@ -220,7 +221,7 @@ Versions: Kotlin 2.2.10, AGP 9.5.3, compileSdk 37, minSdk 24, Ktor 3.3.3, SceneV
 - **Signed codes.** The server signs every ticket code with HMAC-SHA256 (`TicketSigner`): `TB1|<ref>|<event>|<issue>|<signature>`. Editing any character or making one up breaks the signature. The key is created once at `server/data/ticket-signing.key` (or set `TICKET_SIGNING_KEY` as hex); never commit or share it: whoever has it can make valid tickets.
 - **Gate** (`POST /gate/scan`, the *Gate* button in My tickets). Answers ADMIT (and marks the ticket used), ALREADY USED, CANCELLED, OLD COPY, EVENT ENDED or NOT VALID. The scanner screen uses the camera (ZXing Android Embedded) or a typed code.
 - **Cancel** (`POST /me/tickets/{ref}/cancel`). Before kick-off and before the gate scans it: the seats go back on sale, the payment becomes REFUNDED (in full, at once, in the sandbox) and the ticket is kept as CANCELLED.
-- **Transfer** (`POST /me/tickets/{ref}/transfer`). Same rules. The ticket moves to the other user ID (shown with a Copy button at the top of My tickets), its *issue* number goes up, so the sender's old code is recognised as an OLD COPY.
+- **Transfer** (`POST /me/tickets/{ref}/transfer`). Same rules. The ticket moves to the account with that email (they must have signed in once, with a confirmed email), its *issue* number goes up, so the sender's old code is recognised as an OLD COPY.
 - **Saved stadium models.** The server sends each model with an ETag (a hash of its bytes). The phone keeps the model in its cache folder and next time sends `If-None-Match`; an unchanged model costs a 304 answer with no download. With no connection the saved copy is used.
 
 ### Checkout and payments

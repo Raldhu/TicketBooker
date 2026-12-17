@@ -151,9 +151,24 @@ The server only stores **claims**: "seat X is HELD by user U (hold H)" or "seat 
 
 A **hold** is a temporary reservation. When you hold seats, the server marks them HELD for you and starts a timer (2 minutes with the scripts; set by `HOLD_TTL_SECONDS`). Holding is **atomic**: you get all the seats you asked for, or none. If the timer runs out before you pay, the server frees the seats, even if your phone is switched off. You can have one hold per event, with up to 6 seats (`MAX_SEATS_PER_HOLD`). Adding a seat joins your existing hold and keeps its deadline.
 
-### Users: no login yet
+### Users and sign-in
 
-There's no real login. On first launch the app creates a random ID such as `device-1571211a` and saves it in the file `files/user-id`. Every request carries it in an `X-User-Id` header. That's enough to tell two phones apart (one sees "your hold", the other sees "held"), but anyone could send any ID, so it isn't security. Real login is planned for later.
+People sign in with **Firebase Authentication**, either **with Google** or **with an email and password**. Firebase is Google's ready-made login service: it stores the accounts and passwords, sends the "confirm your email" and "reset your password" emails, and gives each person a permanent ID called a **uid**.
+
+How it works, step by step:
+
+1. **The app signs you in with Firebase.** With Google, Android shows its account picker (Credential Manager), and the chosen account's Google token is handed to Firebase. With email, Firebase checks the password itself.
+2. **Firebase gives the app an ID token.** It's a short text (a JWT) saying "this is uid X, email Y, verified yes/no, valid for one hour", **signed by Google**. The app gets a fresh one automatically before it expires.
+3. **Every request to our server carries it:** `Authorization: Bearer <token>`.
+4. **The server checks it** (`FirebaseAuthenticator`): the signature must match Google's public keys, it must be for our project (`ticketbooker-7e64e`), and it must not have expired. Then the uid is the user. Nobody can fake this without Google's private key, so a user can't pretend to be someone else.
+
+Things to know:
+
+- **The server needs no secret for this.** It only uses Google's *public* keys (downloaded from Google and cached). There is no service-account file.
+- **Emails count only when verified.** An email/password account must click the link in the confirmation email first. Until then the server ignores its email, so nobody can sign up with someone else's address to receive their tickets or get staff rights.
+- **Old tickets come along.** Before login existed, each install had a random ID such as `device-1571211a` (saved in `files/user-id`). On first sign-in the app asks the server to move that ID's tickets into the account (`POST /me/claim-device`), once per phone.
+- **Development mode.** Without `app/google-services.json` the app builds without sign-in, and a server without `FIREBASE_PROJECT_ID` trusts an `X-User-Id` header instead. The tests run this way. Never put a development-mode server on the internet.
+- **Staff** (who may use the gate scanner) are listed in the server setting `STAFF_EMAILS`.
 
 ### 3D models are generated, not drawn by an artist
 
@@ -308,7 +323,7 @@ TB1|TB-1217-18|ev-clasico-20261217|1|9f1c2e...
 
 **Why ask the server if the code is signed?** The signature proves the code is genuine, but not that it's *unused*: two people could show the same screenshot. Only a central record can say "already scanned at 19:42". (A gate could check signatures offline as a fallback.)
 
-**Limitation:** any user can call the gate today. With real login, only staff accounts should.
+**Staff only:** the server refuses scans (403) unless the signed-in account's verified email is in `STAFF_EMAILS`; the app hides the Gate button for everyone else (it asks `GET /me`).
 
 ### 4.10 Cancel and refund
 
@@ -322,11 +337,11 @@ TB1|TB-1217-18|ev-clasico-20261217|1|9f1c2e...
 
 ### 4.11 Ticket transfer
 
-- **Transfer** → type the other person's user ID → `POST /me/tickets/{ref}/transfer`.
+- **Transfer** → type the other person's **email address** → `POST /me/tickets/{ref}/transfer`. The server looks the email up in its `users` table, so the person must have signed in to the app at least once (with a verified email); otherwise the answer is "No TicketBooker account uses this email".
 - Same rules as cancelling, plus the recipient can't be you or blank.
 - What changes: the booking's owner (in `bookings` and `booked_seats`), the ticket's **issue number** (+1) and `transferredFrom`. The seats turn blue ("yours") on the new owner's phone.
 - Because the issue number is part of the signed code, **the sender's old code stops working**: it scans as OLD COPY. This prevents "sell the ticket, keep a screenshot, get in first".
-- With real login, transfers would go to an email address or contact instead of a device ID.
+- `transferredFrom` records the sender's email, so the receiver sees "Sent to you by ...".
 
 ### 4.12 Stadium models saved on the phone
 
@@ -386,7 +401,7 @@ The server stores everything in SQLite at `server/data/bookings.db` (`SqliteBook
 Here's what happens in the code when you hold one seat and pay for it.
 
 1. **You tap a seat** in the stand view. `VenueScreen.onTap` → `pickSeat` finds `opp-lower-R5-S62` → `vm.openSeat(seatId)`: the mode becomes `SeatView` and the camera flies to the seat.
-2. **You tap "Hold this seat".** `vm.holdSeat` → `addSeats` → `RemoteBookingApi.holdSeats` → `POST /events/ev-clasico-20261217/holds` with header `X-User-Id: device-...` and body `{"seatIds":["opp-lower-R5-S62"]}`.
+2. **You tap "Hold this seat".** `vm.holdSeat` → `addSeats` → `RemoteBookingApi.holdSeats` → `POST /events/ev-clasico-20261217/holds` with header `Authorization: Bearer <Firebase ID token>` and body `{"seatIds":["opp-lower-R5-S62"]}`.
 3. **The server** (`BookingRoutes`) checks the seat ID belongs to this venue and the event hasn't started, then calls `FakeBookingApi.holdSeats`:
    - it takes a lock (a mutex), so two people can't grab the same seat at the same instant;
    - it checks every seat is free; if not → `409 SEAT_UNAVAILABLE`;
@@ -466,7 +481,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 
 | File | What it does |
 |---|---|
-| `WireFormat.kt` | Every JSON shape the app and server exchange. `Wire.json` (shared JSON settings) and `Wire.USER_HEADER` (`X-User-Id`). `EventDto`, `VenueDto`, `StandDto` (layouts without seats). `VenueFile`, `EventSeed`, `VenueSource` (the format of imported venue files, including where the data came from and its licence). Request/response types: `HoldRequest`, `HoldResponse`, `PayRequest`, `AuthenticateRequest`, `PaymentResponse`, `ErrorResponse`, and the WebSocket messages. |
+| `WireFormat.kt` | Every JSON shape the app and server exchange. `Wire.json` (shared JSON settings) and `Wire.USER_HEADER` (`X-User-Id`, used only in development mode). `MeResponse`, `ClaimDeviceRequest`/`ClaimDeviceResponse` (sign-in). `EventDto`, `VenueDto`, `StandDto` (layouts without seats). `VenueFile`, `EventSeed`, `VenueSource` (the format of imported venue files, including where the data came from and its licence). Request/response types: `HoldRequest`, `HoldResponse`, `PayRequest`, `AuthenticateRequest`, `PaymentResponse`, `ErrorResponse`, and the WebSocket messages. |
 
 #### `tickets/` — signed ticket codes
 
@@ -501,9 +516,11 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 
 | File | What it does |
 |---|---|
-| `server/Application.kt` | **Starts the server.** Reads settings from environment variables (`PORT`, `DB_PATH`, `HOLD_TTL_SECONDS`, `SIMULATE_CROWD`, `TICKET_SIGNING_KEY`), opens the database, loads or creates the ticket signing key (`signingKey`), creates the `FakeBookingApi` engine with it, and starts Ktor on all network interfaces. `module()` installs JSON, WebSockets (with pings so dead connections are noticed), request logging and error handling (missing user header → 401, bad input → 400). |
-| `server/BookingRoutes.kt` | **Every URL the server answers** (listed in 8.4). Reads the `X-User-Id` header (`userId()`). Checks seat IDs exist in the event's venue (`seatIdsByVenue`), refuses holds on started events (410), builds and caches stadium models (with ETags, answering 304 when unchanged), handles ticket cancel, transfer and the gate scan, runs the live seat WebSocket (snapshot then differences, hiding other users' hold IDs), and maps engine results to HTTP codes (201 created, 409 seat taken, 404 not found, 403 not your hold, 410 event started or hold gone, 422 bad request data, ...). |
-| `server/db/SqliteBookingStore.kt` | **The database.** Opens SQLite in WAL mode, runs migrations (`migrate`), loads everything on start (`load`), and writes changes: `saveHold`, `deleteHold`, `book` (booking + seats + payment in one transaction), `savePayment`, `saveNextId`, `updateTicket` (new owner or scanned-in time), `cancel` (cancelled ticket + freed seats + refunded payment in one transaction). Small helpers `transaction`, `update` and `query` keep the SQL code short. |
+| `server/Application.kt` | **Starts the server.** Reads settings from environment variables (`PORT`, `DB_PATH`, `HOLD_TTL_SECONDS`, `SIMULATE_CROWD`, `TICKET_SIGNING_KEY`, `FIREBASE_PROJECT_ID`, `STAFF_EMAILS`), opens the database, loads or creates the ticket signing key (`signingKey`), creates the `FakeBookingApi` engine with it, picks the sign-in checker (`authenticator()`: Firebase, or development mode when no project is set), and starts Ktor on all network interfaces. `module()` installs JSON, WebSockets (with pings so dead connections are noticed), request logging and error handling (not signed in → 401, bad input → 400). |
+| `server/BookingRoutes.kt` | **Every URL the server answers** (listed in 8.4). Works out the caller with `user()` (the configured `Authenticator`, see "Users and sign-in" in Part 3), records them in the users table, and answers `GET /me` and `POST /me/claim-device`. Transfers look up the recipient's email; the gate checks staff. Checks seat IDs exist in the event's venue (`seatIdsByVenue`), refuses holds on started events (410), builds and caches stadium models (with ETags, answering 304 when unchanged), handles ticket cancel, transfer and the gate scan, runs the live seat WebSocket (snapshot then differences, hiding other users' hold IDs), and maps engine results to HTTP codes (201 created, 409 seat taken, 404 not found, 403 not your hold, 410 event started or hold gone, 422 bad request data, ...). |
+| `server/auth/Auth.kt` | **Who is calling.** `Authenticator` interface; `FirebaseAuthenticator` checks Firebase ID tokens (signature with Google's public keys from `googleKeys()`, issuer, audience, expiry) with the `java-jwt` and `jwks-rsa` libraries, trusts the email only if `email_verified`, and decides staff from `STAFF_EMAILS`; `DevAuthenticator` trusts `X-User-Id` (tests, development). |
+| `server/auth/UserDirectory.kt` | `UserDirectory`: remembers users (uid, verified email) so tickets can be sent by email. `InMemoryUserDirectory` for tests; the real one is the database. |
+| `server/db/SqliteBookingStore.kt` | **The database.** Opens SQLite in WAL mode, runs migrations (`migrate`), loads everything on start (`load`), and writes changes: `saveHold`, `deleteHold`, `book` (booking + seats + payment in one transaction), `savePayment`, `saveNextId`, `updateTicket` (new owner or scanned-in time), `cancel` (cancelled ticket + freed seats + refunded payment in one transaction). Also the `users` table (migration 3): `remember` and `uidForEmail`. Small helpers `transaction`, `update` and `query` keep the SQL code short. |
 | `osm/OsmImporter.kt` | **The OpenStreetMap importer** (a command-line program). Finds a stadium by name (Nominatim search) or by OSM ID, downloads the map data around it (Overpass API, with fallback mirrors, or the OSM API), hands it to `StadiumAnalysis`, and writes a venue JSON file plus its entry in `index.json`. Options: `--name`, `--osm`, `--at`, `--id`, `--display-name`, `--max-rows`, `--out`, `--save-raw`, `--from-raw`, `--debug`. |
 | `osm/StadiumAnalysis.kt` | **Turns map shapes into stands.** Picks the pitch (`choosePitch`) and its orientation (`pitchFrame`). For each side, shoots lines outward to see where seating shapes start and end (`measure`). `plan` turns those measurements into lower and upper tier stands with sensible rows, sizes and prices, plus notes on what it guessed. Includes the geometry helpers it needs (areas, centres, point-in-shape, convex hull). |
 | `resources/logback.xml` | Log format and levels for the server. |
@@ -519,14 +536,15 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 | File | What it does |
 |---|---|
 | `MainActivity.kt` | The app's single screen host. Sets up the theme and a simple navigation between the events list, an event's venue screen and My tickets, with the back button handled. |
-| `AppGraph.kt` | **Wiring in one place** (a simple service locator). Creates the per-install `currentUserId` (`files/user-id`), the HTTP client, the `BookingApi` (remote or fake, per `BuildConfig`), the `TicketStore` and the `EventRepository`. Every screen gets these from here, so swapping fake for remote is one setting. |
+| `AppGraph.kt` | **Wiring in one place** (a simple service locator). Holds the `account` (Firebase sign-in), `signInRequired`, `currentUserId` (the Firebase uid, or the install's `deviceId` from `files/user-id` without sign-in), `remoteApi`, the HTTP client (which adds the sign-in token to every request), the `BookingApi` (remote or fake, per `BuildConfig`), the `TicketStore` and the `EventRepository`. Every screen gets these from here, so swapping fake for remote is one setting. |
 
 #### `data/` — talking to the server, saving tickets
 
 | File | What it does |
 |---|---|
 | `EventRepository.kt` | Loads events, events with venues, and stadium models. `RemoteEventRepository` fetches from the server, builds seats on a background thread and caches venues and models in memory. Stadium models are also saved in the phone's cache folder with their ETag and only downloaded again when they change (4.12). `LocalEventRepository` uses `DemoData` directly (for the fake backend). Turns network failures into a clear "Can't reach the server". |
-| `RemoteBookingApi.kt` | The **network version of `BookingApi`.** Each function becomes an HTTP call with the user header, and server answers become results (for example 409 → `SeatUnavailable`). `startFeed` runs the live seat WebSocket with automatic reconnect and the `isConnected` flag. `defaultClient` sets up OkHttp with timeouts, JSON and WebSockets. Payment calls share `paymentCall`; cancel and transfer share `ticketAction`; `scanTicket` calls the gate. |
+| `Account.kt` | **Sign-in.** Starts Firebase from the values in `BuildConfig` (taken from `google-services.json` at build time), and offers `signInWithGoogle` (Credential Manager), `signInWithEmail`, `signUp` (sets the name, sends the confirmation email), `sendPasswordReset`, `refreshVerification`, `resendVerification`, `token()` and `signOut`. `user` is a StateFlow the app watches. Firebase errors become plain messages ("Wrong email or password."). |
+| `RemoteBookingApi.kt` | The **network version of `BookingApi`.** Each function becomes an HTTP call (the client adds `Authorization: Bearer <token>`), and server answers become results (for example 409 → `SeatUnavailable`). `startFeed` runs the live seat WebSocket with automatic reconnect and the `isConnected` flag. `defaultClient` sets up OkHttp with timeouts, JSON and WebSockets, plus an interceptor that fetches the Firebase token before each request. `me()` and `claimDevice()` are the account calls. Payment calls share `paymentCall`; cancel and transfer share `ticketAction`; `scanTicket` calls the gate. |
 | `TicketStore.kt` | Saves tickets to `files/tickets.json` and reads them back (writes go to a temporary file first, then replace the old one, so a crash can't leave half a file). |
 
 #### `render/` — the 3D view
@@ -550,7 +568,8 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 | `StandMiniMap.kt` | The **"you are here" map** in the stand view: seat dots in their colours, the on-screen frame, tap or drag to jump. Mirrors itself when the stand runs right to left on screen. |
 | `CheckoutSheet.kt` | The **test-mode checkout** screen: order summary and timer, card number, expiry and CVC fields with automatic formatting and per-field errors, the Pay button, the "is this you?" verify step, and the list of test cards. |
 | `TicketsViewModel.kt` | Loads My tickets (saved copy first, then the server's list, which replaces it), and runs **cancel** and **transfer** with a busy state and result messages. Also holds `ScannerViewModel`, which sends scanned codes to the gate and keeps the verdict. |
-| `MyTicketsScreen.kt` | **My tickets**: your user ID with Copy; upcoming tickets, then cancelled, then expired; each card opens to show its seats, its signed QR code, and **Transfer** / **Cancel & refund** (with confirmation dialogs). Shows "Scanned in at …" and "Sent to you by …". `ticketQrPayload` and `QrCode` make the QR image. |
+| `MyTicketsScreen.kt` | **My tickets**: your signed-in email with Sign out (or the device ID without sign-in), a "Confirm your email" card for unconfirmed accounts, the Gate button for staff only; upcoming tickets, then cancelled, then expired; each card opens to show its seats, its signed QR code, and **Transfer** / **Cancel & refund** (with confirmation dialogs). Shows "Scanned in at …" and "Sent to you by …". `ticketQrPayload` and `QrCode` make the QR image. |
+| `SignInScreen.kt` | **Sign-in and sign-up pages**, shown until someone signs in. Sign-in: email, password (Show/Hide), Forgot password, Sign in, or Continue with Google. Sign-up: name, email, password twice, checked before sending. |
 | `ScannerScreen.kt` | **Gate scanner** for staff: asks for camera permission, opens the QR scanner (ZXing Android Embedded), or takes a typed code; shows the verdict as a big coloured card. |
 | `theme/Color.kt`, `Theme.kt`, `Type.kt` | The dark "night stadium" look: colours, the Material 3 colour scheme and text styles. |
 
@@ -612,6 +631,8 @@ The phone and computer must be on the same Wi-Fi. The app is built with the comp
 | `DB_PATH` | `server/data/bookings.db` | Database file. |
 | `HOLD_TTL_SECONDS` | 120 | How long a hold lasts. |
 | `SIMULATE_CROWD` | true | Whether fake buyers hold and buy seats. |
+| `FIREBASE_PROJECT_ID` | from `app/google-services.json` | Turns on real sign-in. Empty = development mode (`X-User-Id` trusted). |
+| `STAFF_EMAILS` | (none) | Comma-separated emails allowed to use the gate scanner, e.g. `STAFF_EMAILS=you@gmail.com`. |
 
 Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 
@@ -640,12 +661,14 @@ Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 | `POST /holds/{holdId}/payments` | Start checkout (server sets the price). |
 | `POST /payments/{id}/confirm` | Pay with a card token. |
 | `POST /payments/{id}/authenticate` | Answer the card's verify step. |
+| `GET /me` | Who you are: uid, verified email, name, whether you're staff. |
+| `POST /me/claim-device` | Move tickets bought under this phone's old device ID into your account (once). |
 | `GET /me/tickets` | Your tickets, each with its signed code. |
 | `POST /me/tickets/{ref}/cancel` | Cancel and refund a booking. |
-| `POST /me/tickets/{ref}/transfer` | Give a ticket to another user (body: `toUserId`). |
-| `POST /gate/scan` | Check a scanned code (body: `code`) and mark it used if valid. |
+| `POST /me/tickets/{ref}/transfer` | Give a ticket to another user (body: `toUserId`, an email address or a user ID). |
+| `POST /gate/scan` | Check a scanned code (body: `code`) and mark it used if valid. Staff only. |
 
-Every call except the public reads needs the `X-User-Id` header.
+Every call except the public reads needs `Authorization: Bearer <Firebase ID token>` (or `X-User-Id` in development mode); otherwise 401.
 
 ---
 
@@ -723,7 +746,15 @@ These are the real problems hit while building the app, roughly in the order the
 |---|---|
 | **Problem** | Holding a seat on one phone showed it as purple "your hold" on a second phone too, instead of orange "held". Every install used the same user ID, `"me"`, so the server thought both phones were the same person. |
 | **Fix** | Each install creates its own random ID (`device-xxxxxxxx`) on first launch (`AppGraph.currentUserId`). |
-| **Lesson** | This shows why real login is needed: the server must know *who* is asking, and today it simply trusts the header. |
+| **Lesson** | This showed why real login was needed: the server must know *who* is asking, and a header anyone can type proves nothing. Firebase sign-in has since replaced it (see "Users and sign-in"). |
+
+### 10.6b Adding login without breaking anything
+
+| | |
+|---|---|
+| **Problem** | Login touches every request, every test, and the tickets people already had. Google's usual Gradle plugin for Firebase also fails the build when `google-services.json` is missing, and that file must not go on GitHub. |
+| **Fix** | The build reads the few values it needs from `google-services.json` itself (`firebaseConfig` in `app/build.gradle.kts`) and the app starts Firebase by hand, so the project still builds without the file. The server has two checkers behind one interface: Firebase tokens for real use, the old header for tests. Tickets under the old device ID move to the account on first sign-in. |
+| **Lesson** | Put a seam (an interface) where the rules change, and plan how existing data moves across. |
 
 ### 10.7 Fixed, random event dates
 
@@ -827,10 +858,10 @@ Grouped from "needed before any real user" to "needed for very large events". Ea
 
 ### 12.1 Needed before any real launch
 
-1. **Real login.** Sign-in with Google, phone number or email (for example Firebase Authentication). The server verifies a signed token on every request instead of trusting `X-User-Id`. Fixes impersonation and is the base for limits per person.
+1. **Login: done** (Google and email/password with Firebase; see "Users and sign-in"). Still to add: limits per person (for example 6 tickets per account per event), account deletion, and staff roles kept in a database instead of `STAFF_EMAILS`.
 2. **Real payments.** A provider such as Stripe or Razorpay. The flow already matches theirs (server-side pricing, card tokens, 3-D Secure step, safe retries). Still to add: **webhooks** (the provider tells the server when a payment really completed), refunds, and handling payments that finish after the hold expired.
 3. **HTTPS and hosting.** Run the server on a cloud host with a domain name and HTTPS; remove the plain-HTTP exceptions from the app.
-4. **Staff-only gate.** Signed codes and the scanner are done (4.9); with login, only staff accounts may scan. A rotating or time-based code would also stop live screenshots being passed around.
+4. **Gate: done** (signed codes, scanner, staff only). A rotating or time-based code would also stop live screenshots being passed around.
 5. **Refund rules.** Cancel, refund and transfer are done (4.10, 4.11); real ones need deadlines, fees and the provider's asynchronous refunds.
 6. **Admin panel.** A web page to create events, set prices per stand, see sales, block seats (for example for cameras), and issue refunds.
 7. **Privacy and terms.** Privacy policy, consent, account deletion.
@@ -875,7 +906,7 @@ Grouped from "needed before any real user" to "needed for very large events". Ea
 
 | Area | Today | For large scale |
 |---|---|---|
-| Users | Random ID per install, trusted | Real login, signed tokens |
+| Users | Firebase sign-in, tokens checked on every request | The same, plus per-person limits and bot checks |
 | Payments | Sandbox | Stripe/Razorpay with webhooks and refunds |
 | Server | One process, state in memory | Many stateless servers behind a load balancer |
 | Seat locking | One mutex in memory | Per-seat locks in PostgreSQL / Redis |
@@ -928,7 +959,7 @@ Anything the app sends can be changed by a modified app. The server takes the se
 The server checks the hold right before charging. If it has expired, or the basket changed, it doesn't charge and tells the app.
 
 **Q13. Is there a login? How do you tell users apart?**
-Not yet. Each install creates a random ID and sends it with every request. That separates phones but isn't secure; real login (for example Firebase) is the next step.
+Yes: Firebase Authentication, with Google or email and password. The app sends a Firebase ID token with every request, and the server checks its signature with Google's public keys, so the user ID can't be faked. (Before login, each install had a random ID; those tickets move to the account on first sign-in.)
 
 **Q14. What happens if the server restarts?**
 Bookings, payments and open holds are saved in SQLite and reloaded on start. Holds keep their original deadlines; ones that expired while the server was down are dropped. Tests check this.
@@ -955,7 +986,7 @@ Good candidates: smooth camera flights, corner stands (needing a general "stand 
 The single server with everything in memory and one lock, and the SQLite database's single writer. Then WebSocket fan-out during a sale rush. Part 11 explains each.
 
 **Q22. How would you scale it?**
-Real login and payments; stateless servers behind a load balancer; PostgreSQL with per-seat locking and Redis for holds; Pub/Sub for live updates with batching; a virtual waiting room and bot protection for on-sales; a CDN for 3D models. Part 12 lists everything.
+Real payments; stateless servers behind a load balancer; PostgreSQL with per-seat locking and Redis for holds; Pub/Sub for live updates with batching; a virtual waiting room and bot protection for on-sales; a CDN for 3D models. Part 12 lists everything.
 
 **Q23. Why MVVM and StateFlow?**
 The ViewModel holds screen state and logic, survives screen rotation, and can be tested without a phone (most `VenueViewModelTest` tests run on the computer). StateFlow lets screens redraw automatically when state changes.
@@ -983,6 +1014,15 @@ They're freed in the same database transaction that marks the booking cancelled 
 
 **Q31. Why does the phone ask "has the model changed?" instead of just keeping it forever?**
 The stadium model is generated by the server's code, which can change. The ETag check costs about a millisecond and no download, and guarantees the phone never shows an outdated stadium.
+
+**Q32. How does the server know a request really comes from the signed-in user?**
+The app sends a Firebase ID token, which Google signs. The server checks the signature against Google's public keys, and checks the project and expiry date. Changing even one letter breaks the signature, and only Google can make new ones.
+
+**Q33. Why must an email be confirmed before it counts?**
+Anyone can type any email when signing up. If unconfirmed emails counted, someone could sign up as a friend's address and receive the tickets meant for them, or claim a staff email. So the server uses an email only when Firebase says it is verified.
+
+**Q34. Does Firebase login cost money?**
+Not at this project's scale. Google and email/password sign-in are free on Firebase's free (Spark) plan, including the confirmation and password-reset emails (which have a daily sending limit). Phone-number (SMS) sign-in is what costs money, and a much larger user count can need the paid plan. Our server checks tokens itself with Google's public keys, which is free.
 
 ---
 
