@@ -25,7 +25,7 @@
 - **Stand view** with sliding along long stands and a "you are here" mini map; **seat view** to look around from any seat.
 - **Basket** of up to 6 seats with one shared hold timer, plus "find N seats together".
 - **Sandbox payments** modelled on real card processors: server-side pricing, declines, card verification, safe retries. Nothing is ever charged.
-- **Sign-in** with Google or email and password (sign-up page, password reset, email confirmation), checked by the server on every request.
+- **Sign-in** with Google or email and password (sign-up page, password reset; email accounts must be confirmed before first sign-in), checked by the server on every request.
 - **My tickets** with **signed QR codes**, saved for offline use, expiring after the event.
 - **Cancel and refund** before kick-off, and **transfer** a ticket to someone by their email address (the old copy stops working).
 - **Gate scanner** for staff only (`STAFF_EMAILS`): camera or typed code; admits each ticket once and spots forged, cancelled and transferred-away codes.
@@ -121,7 +121,7 @@ What the phone refuses before anything is sent:
 
 ### Users
 
-**Sign-in.** The app signs in through Firebase Authentication, with Google or with an email and password (sign-up page, password reset, and an email confirmation link; the server ignores an email address until it is confirmed) and sends `Authorization: Bearer <Firebase ID token>` on every request. The server checks each token's signature against Google's public keys, and its project (`FIREBASE_PROJECT_ID`) and expiry; no service account or secret is needed. On first sign-in, tickets bought on that phone before login move to the account (`POST /me/claim-device`). `GET /me` tells the app who you are and whether you're gate staff (`STAFF_EMAILS`).
+**Sign-in.** The app signs in through Firebase Authentication, with Google or with an email and password (sign-up page and password reset; an email account can only sign in after its confirmation link is clicked, and the server refuses unconfirmed ones) and sends `Authorization: Bearer <Firebase ID token>` on every request. The server checks each token's signature against Google's public keys, and its project (`FIREBASE_PROJECT_ID`) and expiry; no service account or secret is needed. On first sign-in, tickets bought on that phone before login move to the account (`POST /me/claim-device`). `GET /me` tells the app who you are and whether you're gate staff (`STAFF_EMAILS`).
 
 **Development mode.** When no Firebase project is set (no `app/google-services.json`), the server trusts the `X-User-Id` header instead, so `curl` works with any name, e.g. `-H "X-User-Id: alice"`. The tests use this mode. Never expose a development-mode server.
 

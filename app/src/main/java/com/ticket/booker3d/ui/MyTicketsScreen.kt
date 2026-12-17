@@ -132,10 +132,7 @@ fun MyTicketsScreen(
             }
             item {
                 if (AppGraph.signInRequired) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SignedIn(ui.email, onSignOut)
-                        if (ui.needsVerification) VerifyEmail(onCheck = { vm.checkVerification() }, onResend = { vm.checkVerification(resend = true) })
-                    }
+                    SignedIn(ui.email, onSignOut)
                 } else YourId(vm.userId)
             }
             if (ui.offline) {
@@ -225,22 +222,6 @@ fun MyTicketsScreen(
             },
             dismissButton = { TextButton(onClick = { transferRef = null }) { Text("Back") } },
         )
-    }
-}
-
-/** Until the email is confirmed, the server ignores it: friends can't send tickets to it yet. */
-@Composable
-private fun VerifyEmail(onCheck: () -> Unit, onResend: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Glass).padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 4.dp)) {
-        Text("Confirm your email", style = MaterialTheme.typography.titleSmall, color = Gold)
-        Text(
-            "Open the link we emailed you. Until then, friends can't send tickets to this address.",
-            style = MaterialTheme.typography.bodySmall, color = TextLow, modifier = Modifier.padding(end = 10.dp),
-        )
-        Row {
-            TextButton(onClick = onCheck) { Text("I've confirmed it") }
-            TextButton(onClick = onResend) { Text("Send again") }
-        }
     }
 }
 

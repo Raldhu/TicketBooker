@@ -41,7 +41,8 @@ object DevAuthenticator : Authenticator {
  * by Google; it's accepted only if:
  * - its signature checks out against Google's published public keys (fetched and cached),
  * - it was issued for this Firebase project (issuer and audience),
- * - it hasn't expired (tokens last an hour; the app refreshes them).
+ * - it hasn't expired (tokens last an hour; the app refreshes them),
+ * - for email/password accounts, the email has been confirmed.
  *
  * The user's ID is the token's subject (Firebase's uid). No secret or service account is needed:
  * checking only uses public keys.
@@ -73,6 +74,9 @@ class FirebaseAuthenticator(
         }
         val uid = jwt.subject?.takeIf { it.isNotBlank() && it.length <= 128 } ?: return null
         val verified = jwt.getClaim("email_verified").asBoolean() == true
+        // Email/password accounts may only be used once their email is confirmed (as the app requires).
+        val provider = jwt.getClaim("firebase").asMap()?.get("sign_in_provider") as? String
+        if (provider == "password" && !verified) return null
         return AuthUser(
             uid = uid,
             email = jwt.getClaim("email").asString()?.lowercase()?.takeIf { verified },

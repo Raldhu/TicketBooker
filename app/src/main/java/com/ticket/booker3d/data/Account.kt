@@ -58,21 +58,29 @@ class Account(context: Context) {
         FirebaseAuth.getInstance(app)
     }
 
-    private val _user = MutableStateFlow(auth?.currentUser)
-    /** The signed-in user, or null. Updates on sign-in and sign-out. */
+    /**
+     * Only accounts with a confirmed email count as signed in. Google accounts always are; an
+     * email/password account is only after its confirmation link was clicked.
+     */
+    private fun usable(user: FirebaseUser?): FirebaseUser? = user?.takeIf { it.isEmailVerified }
+
+    private val _user = MutableStateFlow(usable(auth?.currentUser))
+    /** The signed-in user (with a confirmed email), or null. Updates on sign-in and sign-out. */
     val user: StateFlow<FirebaseUser?> = _user.asStateFlow()
 
     init {
-        auth?.addAuthStateListener { _user.value = it.currentUser }
+        auth?.addAuthStateListener { _user.value = usable(it.currentUser) }
     }
 
     /** A Firebase ID token for the server. Cached by Firebase and refreshed when close to its 1-hour expiry. */
-    suspend fun token(): String? = auth?.currentUser?.getIdToken(false)?.await()?.token
+    suspend fun token(): String? = usable(auth?.currentUser)?.getIdToken(false)?.await()?.token
 
     sealed interface SignInResult {
         data object Done : SignInResult
         /** The user closed the picker: not an error. */
         data object Cancelled : SignInResult
+        /** The account exists but its email isn't confirmed yet; a confirmation link was (re)sent to [email]. */
+        data class NeedsConfirmation(val email: String) : SignInResult
         data class Failed(val message: String) : SignInResult
     }
 
@@ -103,48 +111,63 @@ class Account(context: Context) {
         }
     }
 
-    /** Signs in with an email and password made with [signUp]. */
-    suspend fun signInWithEmail(email: String, password: String): SignInResult = emailAction {
-        it.signInWithEmailAndPassword(email.trim(), password).await()
+    /**
+     * Signs in with an email and password. Refused until the email is confirmed: then a new
+     * confirmation link is sent, the half-finished sign-in is undone, and [SignInResult.NeedsConfirmation] returned.
+     */
+    suspend fun signInWithEmail(email: String, password: String): SignInResult = emailAction { auth ->
+        val user = auth.signInWithEmailAndPassword(email.trim(), password).await().user ?: error("No user")
+        runCatching { user.reload().await() } // the link may have been clicked since the last sign-in
+        val fresh = auth.currentUser
+        if (fresh == null || !fresh.isEmailVerified) {
+            runCatching { fresh?.sendEmailVerification()?.await() } // ignore "too many": an earlier link still works
+            auth.signOut()
+            return@emailAction SignInResult.NeedsConfirmation(email.trim())
+        }
+        fresh.getIdToken(true).await() // a token that already says "verified"
+        _user.value = usable(fresh)
+        SignInResult.Done
     }
 
     /**
-     * Makes an email/password account, sets its display name and sends a verification email.
-     * Until the email is verified the server doesn't trust it (no tickets can be sent to it, no staff rights).
+     * Makes an email/password account and sends its confirmation link. The account can't be used
+     * until the link is clicked, so it is signed straight out again: the user signs in afterwards.
      */
     suspend fun signUp(name: String, email: String, password: String): SignInResult = emailAction { auth ->
         val user = auth.createUserWithEmailAndPassword(email.trim(), password).await().user ?: error("No user")
-        if (name.isNotBlank()) {
-            user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name.trim()).build()).await()
+        try {
+            if (name.isNotBlank()) {
+                user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name.trim()).build()).await()
+            }
+            user.sendEmailVerification().await()
+        } finally {
+            auth.signOut()
         }
-        runCatching { user.sendEmailVerification().await() }
+        SignInResult.NeedsConfirmation(email.trim())
+    }
+
+    /** Sends the confirmation link again (signing in briefly to do so). */
+    suspend fun resendConfirmation(email: String, password: String): SignInResult = emailAction { auth ->
+        val user = auth.signInWithEmailAndPassword(email.trim(), password).await().user ?: error("No user")
+        try {
+            if (user.isEmailVerified) return@emailAction SignInResult.Failed("This email is already confirmed. Sign in.")
+            user.sendEmailVerification().await()
+        } finally {
+            if (auth.currentUser?.isEmailVerified != true) auth.signOut()
+        }
+        SignInResult.NeedsConfirmation(email.trim())
     }
 
     /** Emails a password-reset link. */
-    suspend fun sendPasswordReset(email: String): SignInResult = emailAction { it.sendPasswordResetEmail(email.trim()).await() }
-
-    /** Whether the signed-in account still has to verify its email (email/password accounts only). */
-    val needsVerification: Boolean get() = auth?.currentUser?.let { !it.isEmailVerified && it.email != null } == true
-
-    suspend fun resendVerification(): Boolean = runCatching { auth?.currentUser?.sendEmailVerification()?.await() }.isSuccess
-
-    /**
-     * Picks up a verification done in the email link: reloads the user and gets a fresh token
-     * (the old one still says "not verified"). Returns whether the email is now verified.
-     */
-    suspend fun refreshVerification(): Boolean {
-        val user = auth?.currentUser ?: return false
-        runCatching { user.reload().await() }
-        if (user.isEmailVerified) runCatching { user.getIdToken(true).await() }
-        _user.value = auth.currentUser
-        return user.isEmailVerified
+    suspend fun sendPasswordReset(email: String): SignInResult = emailAction {
+        it.sendPasswordResetEmail(email.trim()).await()
+        SignInResult.Done
     }
 
-    private suspend fun emailAction(block: suspend (FirebaseAuth) -> Unit): SignInResult {
+    private suspend fun emailAction(block: suspend (FirebaseAuth) -> SignInResult): SignInResult {
         val auth = auth ?: return SignInResult.Failed("Sign-in isn't set up in this build.")
         return try {
             block(auth)
-            SignInResult.Done
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseAuthWeakPasswordException) {
@@ -159,7 +182,7 @@ class Account(context: Context) {
                 else "Wrong email or password.",
             )
         } catch (e: FirebaseTooManyRequestsException) {
-            SignInResult.Failed("Too many attempts. Wait a few minutes and try again.")
+            SignInResult.Failed("Too many attempts, or too many emails sent. Wait a few minutes and try again.")
         } catch (e: FirebaseNetworkException) {
             SignInResult.Failed("No internet connection.")
         } catch (e: Exception) {

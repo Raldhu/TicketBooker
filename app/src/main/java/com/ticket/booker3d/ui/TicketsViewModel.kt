@@ -31,8 +31,6 @@ data class TicketsUiState(
     val email: String? = null,
     /** Whether to offer the gate scanner (staff only when login is on). */
     val canScan: Boolean = !AppGraph.signInRequired,
-    /** An email/password account whose address isn't confirmed yet. */
-    val needsVerification: Boolean = false,
 )
 
 class TicketsViewModel(
@@ -44,23 +42,10 @@ class TicketsViewModel(
     private val _ui = MutableStateFlow(TicketsUiState())
     val ui: StateFlow<TicketsUiState> = _ui.asStateFlow()
 
-    /** "I've clicked the link": checks again; or sends the email again. */
-    fun checkVerification(resend: Boolean = false) = viewModelScope.launch {
-        if (resend) {
-            val sent = AppGraph.account.resendVerification()
-            _ui.update { it.copy(message = if (sent) "Verification email sent to ${it.email}." else "Couldn't send it. Try again in a minute.") }
-            return@launch
-        }
-        val ok = AppGraph.account.refreshVerification()
-        runCatching { AppGraph.remoteApi.me() }.onSuccess { me -> _ui.update { it.copy(canScan = me.staff) } }
-        _ui.update { it.copy(needsVerification = !ok, message = if (ok) "Email confirmed." else "Not confirmed yet. Open the link in the email first.") }
-    }
-
     init {
         refresh()
         if (AppGraph.signInRequired) viewModelScope.launch {
-            AppGraph.account.refreshVerification() // picks up a link clicked since last time
-            _ui.update { it.copy(email = AppGraph.account.user.value?.email, needsVerification = AppGraph.account.needsVerification) }
+            _ui.update { it.copy(email = AppGraph.account.user.value?.email) }
             runCatching { AppGraph.remoteApi.me() }.onSuccess { me -> _ui.update { it.copy(email = me.email ?: it.email, canScan = me.staff) } }
         }
     }

@@ -31,17 +31,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Signs out and starts the app afresh, so no screen, cached ticket list or live seat feed keeps
-     * the previous person's data.
+     * Signs out without restarting the app. Signing out shows the sign-in page, which drops every
+     * other screen and its back stack; clearing the ViewModels means the next person starts with
+     * fresh screens, and deleting the saved tickets keeps the previous person's tickets off them.
      */
     fun signOut() {
         lifecycleScope.launch {
-            AppGraph.account.signOut(this@MainActivity)
             java.io.File(filesDir, "tickets.json").delete()
-            val restart = packageManager.getLaunchIntentForPackage(packageName)!!
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            startActivity(restart)
-            Runtime.getRuntime().exit(0)
+            AppGraph.account.signOut(this@MainActivity)
+            viewModelStore.clear()
         }
     }
 

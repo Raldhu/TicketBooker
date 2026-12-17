@@ -66,7 +66,9 @@ class FirebaseAuthTest {
     private fun token(
         uid: String, email: String? = null, verified: Boolean = true,
         project: String = this.project, expiresInSec: Long = 3600, signWith: java.security.KeyPair = keys,
+        provider: String = "google.com",
     ): String = JWT.create()
+        .withClaim("firebase", mapOf("sign_in_provider" to provider))
         .withKeyId("k1")
         .withIssuer("https://securetoken.google.com/$project")
         .withAudience(project)
@@ -89,6 +91,9 @@ class FirebaseAuthTest {
         assertNull(auth.authenticate(io.ktor.http.headers { append(Wire.USER_HEADER, "u1") }), "the old header means nothing now")
         // An unverified email isn't trusted.
         assertNull(auth.authenticate(headers(token("u2", "x@example.com", verified = false)))!!.email)
+        // Email/password accounts can't be used until the email is confirmed.
+        assertNull(auth.authenticate(headers(token("u3", "y@example.com", verified = false, provider = "password"))))
+        assertEquals("u3", auth.authenticate(headers(token("u3", "y@example.com", provider = "password")))!!.uid)
     }
 
     @Test

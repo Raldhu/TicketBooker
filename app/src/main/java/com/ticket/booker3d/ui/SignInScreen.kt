@@ -65,19 +65,65 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun SignInScreen() {
-    var signingUp by rememberSaveable { mutableStateOf(false) }
-    // Shared by both pages so the email isn't typed twice.
+    var page by rememberSaveable { mutableStateOf(Page.SignIn) }
+    // Shared by the pages so the email isn't typed twice.
     var email by rememberSaveable { mutableStateOf("") }
-    BackHandler(enabled = signingUp) { signingUp = false }
+    // Kept only in memory, to send the confirmation link again from the inbox page.
+    var password by remember { mutableStateOf("") }
+    BackHandler(enabled = page != Page.SignIn) { page = Page.SignIn }
+    val needsConfirmation = { pw: String -> password = pw; page = Page.CheckInbox }
 
     AuthBackground {
-        if (signingUp) SignUpPage(email, onEmail = { email = it }, onHaveAccount = { signingUp = false })
-        else SignInPage(email, onEmail = { email = it }, onCreateAccount = { signingUp = true })
+        when (page) {
+            Page.SignIn -> SignInPage(email, onEmail = { email = it }, onCreateAccount = { page = Page.SignUp }, onNeedsConfirmation = needsConfirmation)
+            Page.SignUp -> SignUpPage(email, onEmail = { email = it }, onHaveAccount = { page = Page.SignIn }, onCreated = needsConfirmation)
+            Page.CheckInbox -> CheckInboxPage(email, password, onSignIn = { page = Page.SignIn })
+        }
     }
 }
 
+private enum class Page { SignIn, SignUp, CheckInbox }
+
+/**
+ * After sign-up, or a sign-in before the email was confirmed: the account can't be used until the
+ * link in the email is clicked.
+ */
 @Composable
-private fun ColumnScope.SignInPage(email: String, onEmail: (String) -> Unit, onCreateAccount: () -> Unit) {
+private fun CheckInboxPage(email: String, password: String, onSignIn: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+
+    Header(
+        "Confirm your email",
+        "We sent a link to $email. Open it to confirm your address, then sign in. " +
+            "Can't find it? Look in your spam folder.",
+    )
+    PrimaryButton("I've confirmed it: sign in", working = false, enabled = !busy, onClick = onSignIn)
+    if (password.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            enabled = !busy,
+            onClick = {
+                busy = true; error = null; info = null
+                scope.launch {
+                    when (val r = AppGraph.account.resendConfirmation(email, password)) {
+                        is Account.SignInResult.Failed -> error = r.message
+                        else -> info = "Sent again. Only the newest link works."
+                    }
+                    busy = false
+                }
+            },
+        ) { Text(if (busy) "Sending..." else "Send the link again") }
+    }
+    Messages(error, info)
+}
+
+@Composable
+private fun ColumnScope.SignInPage(
+    email: String, onEmail: (String) -> Unit, onCreateAccount: () -> Unit, onNeedsConfirmation: (password: String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -93,6 +139,7 @@ private fun ColumnScope.SignInPage(email: String, onEmail: (String) -> Unit, onC
             when (val r = action()) {
                 Account.SignInResult.Done -> onDone()
                 Account.SignInResult.Cancelled -> Unit
+                is Account.SignInResult.NeedsConfirmation -> onNeedsConfirmation(password)
                 is Account.SignInResult.Failed -> error = r.message
             }
             busy = null
@@ -133,7 +180,7 @@ private fun ColumnScope.SignInPage(email: String, onEmail: (String) -> Unit, onC
 }
 
 @Composable
-private fun SignUpPage(email: String, onEmail: (String) -> Unit, onHaveAccount: () -> Unit) {
+private fun SignUpPage(email: String, onEmail: (String) -> Unit, onHaveAccount: () -> Unit, onCreated: (password: String) -> Unit) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var name by rememberSaveable { mutableStateOf("") }
@@ -154,14 +201,16 @@ private fun SignUpPage(email: String, onEmail: (String) -> Unit, onHaveAccount: 
         if (error == null) {
             busy = true
             scope.launch {
-                // On success Firebase signs the new account in, and the app moves past this screen.
-                (AppGraph.account.signUp(name, email, password) as? Account.SignInResult.Failed)?.let { error = it.message }
+                when (val r = AppGraph.account.signUp(name, email, password)) {
+                    is Account.SignInResult.Failed -> error = r.message
+                    else -> onCreated(password) // the account waits for its confirmation link
+                }
                 busy = false
             }
         }
     }
 
-    Header("Create your account", "We'll email you a link to confirm your address. Friends can send you tickets once it's confirmed.")
+    Header("Create your account", "We'll email you a link to confirm your address. You can sign in once it's confirmed.")
     OutlinedTextField(
         value = name, onValueChange = { name = it }, singleLine = true, enabled = !busy,
         label = { Text("Your name") },
