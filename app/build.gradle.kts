@@ -62,6 +62,7 @@ dependencies {
     implementation(project(":shared"))
     implementation(libs.sceneview)
     implementation(libs.zxing.core) // QR codes on tickets
+    implementation(libs.zxing.android.embedded) // camera QR scanning for the gate screen
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)

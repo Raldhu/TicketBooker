@@ -1,6 +1,9 @@
 package com.example.ticketbooker.server
 
 import com.example.ticketbooker.api.AuthenticateRequest
+import com.example.ticketbooker.api.ScanRequest
+import com.example.ticketbooker.api.TransferRequest
+import com.example.ticketbooker.data.TicketActionResult
 import com.example.ticketbooker.api.PayRequest
 import com.example.ticketbooker.api.PaymentResponse
 import com.example.ticketbooker.payments.PaymentIntent
@@ -58,7 +61,13 @@ private fun diff(old: Map<String, SeatClaim>, new: Map<String, SeatClaim>, userI
     return changes
 }
 
-private val venueModels = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+/** A venue's model and its version tag (a hash of the bytes), so phones only download it when it changed. */
+private class VenueModel(val bytes: ByteArray) {
+    val etag = "\"" + java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        .take(12).joinToString("") { "%02x".format(it) } + "\""
+}
+
+private val venueModels = java.util.concurrent.ConcurrentHashMap<String, VenueModel>()
 
 private fun Hold.toResponse() = HoldResponse(this, (expiresAtMillis - System.currentTimeMillis()).coerceAtLeast(0))
 
@@ -72,9 +81,15 @@ fun Application.bookingRoutes(engine: FakeBookingApi) = routing {
         if (venue == null) {
             call.respond(HttpStatusCode.NotFound, ErrorResponse("NO_VENUE", "Unknown venue"))
         } else {
-            val bytes = venueModels.getOrPut(venue.id) { StadiumModelBuilder.build(venue) }
-            call.response.header(HttpHeaders.CacheControl, "public, max-age=86400")
-            call.respondBytes(bytes, ContentType("model", "gltf-binary"))
+            val model = venueModels.getOrPut(venue.id) { VenueModel(StadiumModelBuilder.build(venue)) }
+            call.response.header(HttpHeaders.ETag, model.etag)
+            // "no-cache" = keep it, but ask before using it; the ETag answer is tiny.
+            call.response.header(HttpHeaders.CacheControl, "no-cache")
+            if (call.request.headers[HttpHeaders.IfNoneMatch] == model.etag) {
+                call.respond(HttpStatusCode.NotModified)
+            } else {
+                call.respondBytes(model.bytes, ContentType("model", "gltf-binary"))
+            }
         }
     }
 
@@ -241,5 +256,36 @@ fun Application.bookingRoutes(engine: FakeBookingApi) = routing {
         }
     }
 
-    get("/me/tickets") { call.respond(engine.tickets(call.userId())) }
+    route("/me/tickets") {
+        get { call.respond(engine.tickets(call.userId())) }
+
+        suspend fun ApplicationCall.respondAction(result: TicketActionResult) = when (result) {
+            is TicketActionResult.Done -> respond(result.ticket)
+            is TicketActionResult.Refused -> respond(
+                when (result.code) {
+                    "NOT_FOUND" -> HttpStatusCode.NotFound
+                    "NOT_YOURS" -> HttpStatusCode.Forbidden
+                    "BAD_RECIPIENT" -> HttpStatusCode.UnprocessableEntity
+                    else -> HttpStatusCode.Conflict // CANCELLED, USED, EVENT_STARTED
+                },
+                ErrorResponse(result.code, result.message),
+            )
+        }
+
+        // Cancel before kick-off: seats go back on sale and the card is refunded.
+        post("/{ref}/cancel") {
+            call.respondAction(engine.cancelBooking(call.parameters["ref"].orEmpty(), call.userId()))
+        }
+
+        post("/{ref}/transfer") {
+            val to = call.receive<TransferRequest>().toUserId
+            call.respondAction(engine.transferTicket(call.parameters["ref"].orEmpty(), call.userId(), to))
+        }
+    }
+
+    // The gate. Fake auth like the rest: a real system would only accept scans from staff devices.
+    post("/gate/scan") {
+        call.userId()
+        call.respond(engine.scanTicket(call.receive<ScanRequest>().code))
+    }
 }

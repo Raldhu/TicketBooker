@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the ticket with the pitch cut out, one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M30,33 H78 A6,6 0 0 1 84,39 V49 A5,5 0 0 0 84,59 V69 A6,6 0 0 1 78,75 H30 A6,6 0 0 1 24,69 V59 A5,5 0 0 0 24,49 V39 A6,6 0 0 1 30,33 Z M34,40 H74 A3,3 0 0 1 77,43 V65 A3,3 0 0 1 74,68 H34 A3,3 0 0 1 31,65 V43 A3,3 0 0 1 34,40 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.4"
+        android:pathData="M54,42 V66 M54,49 A5,5 0 1 1 53.99,49 Z" />
+</vector>

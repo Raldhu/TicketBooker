@@ -248,4 +248,54 @@ class BookingRoutesTest {
             assertEquals(SeatClaim(SeatClaim.State.HELD, Wire.OTHER_USER), delta.changes[seatId])
         }
     }
+
+    @Test
+    fun ticketRoutes_transferCancelScan_andModelVersionCheck() = test { client ->
+        suspend fun buy(user: String, seat: String): Ticket {
+            val hold = client.hold(user, seat).body<HoldResponse>().hold
+            return client.payHold(hold.id, user).body<PaymentResponse>().ticket!!
+        }
+        suspend fun scan(code: String) = client.post("/gate/scan") {
+            header(Wire.USER_HEADER, "gate-1")
+            contentType(ContentType.Application.Json)
+            setBody(com.example.ticketbooker.api.ScanRequest(code))
+        }.body<com.example.ticketbooker.data.ScanResult>()
+        val seats = event.venue.stands.first().seats.drop(10).take(2).map { it.id }
+        val a = buy("alice", seats[0])
+        val b = buy("alice", seats[1])
+
+        // Transfer: only the owner; the recipient gets it with a new code.
+        val stolen = client.post("/me/tickets/${a.bookingRef}/transfer") {
+            header(Wire.USER_HEADER, "mallory"); contentType(ContentType.Application.Json)
+            setBody(com.example.ticketbooker.api.TransferRequest("mallory"))
+        }
+        assertEquals(HttpStatusCode.Forbidden, stolen.status)
+        val moved = client.post("/me/tickets/${a.bookingRef}/transfer") {
+            header(Wire.USER_HEADER, "alice"); contentType(ContentType.Application.Json)
+            setBody(com.example.ticketbooker.api.TransferRequest("bob"))
+        }.body<Ticket>()
+        assertEquals("alice", client.get("/me/tickets") { header(Wire.USER_HEADER, "bob") }.body<List<Ticket>>().single().transferredFrom)
+        assertEquals(com.example.ticketbooker.data.ScanResult.Verdict.OLD_COPY, scan(a.qr!!).verdict)
+        assertEquals(com.example.ticketbooker.data.ScanResult.Verdict.ADMIT, scan(moved.qr!!).verdict)
+        assertEquals(com.example.ticketbooker.data.ScanResult.Verdict.ALREADY_USED, scan(moved.qr!!).verdict)
+
+        // Cancel: refunded, seat free again; twice is a conflict.
+        val cancelled = client.post("/me/tickets/${b.bookingRef}/cancel") { header(Wire.USER_HEADER, "alice") }
+        assertEquals(HttpStatusCode.OK, cancelled.status)
+        assertEquals(b.totalPrice, cancelled.body<Ticket>().refundedAmount)
+        assertEquals(HttpStatusCode.Created, client.hold("carol", seats[1]).status)
+        val again = client.post("/me/tickets/${b.bookingRef}/cancel") { header(Wire.USER_HEADER, "alice") }
+        assertEquals(HttpStatusCode.Conflict, again.status)
+        assertEquals("CANCELLED", again.body<ErrorResponse>().code)
+        assertEquals(com.example.ticketbooker.data.ScanResult.Verdict.FORGED, scan("hello").verdict)
+
+        // Stadium model: the version tag lets phones skip the download.
+        val model = client.get("/venues/${event.venue.id}/model.glb")
+        val tag = model.headers[HttpHeaders.ETag]!!
+        val unchanged = client.get("/venues/${event.venue.id}/model.glb") { header(HttpHeaders.IfNoneMatch, tag) }
+        assertEquals(HttpStatusCode.NotModified, unchanged.status)
+        assertEquals(0, unchanged.body<ByteArray>().size)
+        assertEquals(HttpStatusCode.OK, client.get("/venues/${event.venue.id}/model.glb") { header(HttpHeaders.IfNoneMatch, "\"old\"") }.status)
+        println("stadium model: ${model.body<ByteArray>().size / 1024} KB")
+    }
 }

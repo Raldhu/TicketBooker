@@ -38,6 +38,8 @@ server/data/
 *.db-wal
 *.db-shm
 *.log
+# Ticket signing key (anyone with it can make valid tickets)
+*.key
 
 # --- Raw OpenStreetMap downloads from the importer (--save-raw) ---
 *.osm.json

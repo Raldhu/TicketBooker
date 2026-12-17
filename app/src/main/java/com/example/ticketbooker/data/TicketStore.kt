@@ -6,8 +6,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Keeps the user's tickets on the phone, so My tickets works offline (at the gate, in a tunnel)
- * and survives the demo server restarting with an empty memory.
+ * Keeps the user's tickets on the phone, so My tickets works offline (at the gate, in a tunnel).
+ * When the server answers, its list replaces this copy: a ticket transferred away or cancelled
+ * must not linger here.
  */
 class TicketStore(private val file: File) {
 
@@ -25,9 +26,4 @@ class TicketStore(private val file: File) {
         tmp.renameTo(file) // atomic on the same filesystem
     }
 
-    /** Server tickets plus any cached ones the server no longer knows, newest first. */
-    fun merge(fromServer: List<Ticket>, cached: List<Ticket>): List<Ticket> {
-        val known = fromServer.map { it.bookingRef }.toSet()
-        return (fromServer + cached.filter { it.bookingRef !in known }).sortedByDescending { it.bookedAtMillis }
-    }
 }

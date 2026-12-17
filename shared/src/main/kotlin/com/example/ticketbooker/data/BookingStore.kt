@@ -26,6 +26,12 @@ interface BookingStore {
 
     /** The next number to use for hold IDs and booking references, so they never repeat. */
     fun saveNextId(nextId: Long)
+
+    /** Rewrites a booking's ticket and owner, and its seats' owner (scanned in, or transferred). */
+    fun updateTicket(ticket: Ticket, userId: String)
+
+    /** Cancels a booking in one go: saves the cancelled [ticket], frees its seats, saves the refunded [payment]. */
+    fun cancel(ticket: Ticket, payment: PaymentIntent?)
 }
 
 data class StoredState(
@@ -46,4 +52,6 @@ object NoBookingStore : BookingStore {
     override fun book(ticket: Ticket, userId: String, fromHoldId: String, payment: PaymentIntent) = Unit
     override fun savePayment(payment: PaymentIntent) = Unit
     override fun saveNextId(nextId: Long) = Unit
+    override fun updateTicket(ticket: Ticket, userId: String) = Unit
+    override fun cancel(ticket: Ticket, payment: PaymentIntent?) = Unit
 }

@@ -1,5 +1,8 @@
 package com.example.ticketbooker.data
 
+import java.io.File
+import io.ktor.http.HttpHeaders
+import io.ktor.client.request.header
 import com.example.ticketbooker.api.EventDto
 import com.example.ticketbooker.api.VenueDto
 import com.example.ticketbooker.model.Event
@@ -27,8 +30,14 @@ interface EventRepository {
     suspend fun venueModel(venueId: String): ByteArray
 }
 
-/** Reads from the Ktor server. Venues are cached in memory: layouts rarely change and building seats isn't free. */
-class RemoteEventRepository(private val client: HttpClient) : EventRepository {
+/**
+ * Reads from the Ktor server. Venues are cached in memory: layouts rarely change and building seats isn't free.
+ *
+ * Stadium models are also saved in [modelDir] with their version tag (ETag). Next time the phone
+ * asks "has it changed?" (If-None-Match) and the server answers 304 Not Modified with no body, so
+ * the model is downloaded once per version. With no connection, the saved copy is used.
+ */
+class RemoteEventRepository(private val client: HttpClient, private val modelDir: File? = null) : EventRepository {
 
     private val venueCache = HashMap<String, Venue>()
     private val venueLock = Mutex()
@@ -43,7 +52,41 @@ class RemoteEventRepository(private val client: HttpClient) : EventRepository {
     private val modelCache = HashMap<String, ByteArray>()
 
     override suspend fun venueModel(venueId: String): ByteArray = venueLock.withLock {
-        modelCache.getOrPut(venueId) { fetch { client.get("/venues/$venueId/model.glb") }.body<ByteArray>() }
+        modelCache[venueId] ?: loadModel(venueId).also { modelCache[venueId] = it }
+    }
+
+    private suspend fun loadModel(venueId: String): ByteArray {
+        val safe = venueId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val file = modelDir?.let { File(it, "$safe.glb") }
+        val tagFile = modelDir?.let { File(it, "$safe.etag") }
+        val saved = withContext(Dispatchers.IO) {
+            if (file != null && tagFile != null && file.exists() && tagFile.exists()) file.readBytes() to tagFile.readText() else null
+        }
+        val response = try {
+            client.get("/venues/$venueId/model.glb") { saved?.let { header(HttpHeaders.IfNoneMatch, it.second) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return saved?.first ?: throw BookingException("Can't reach the server", e)
+        }
+        return when (response.status) {
+            HttpStatusCode.NotModified -> saved?.first ?: throw BookingException("Server sent no model")
+            HttpStatusCode.OK -> {
+                val bytes = response.body<ByteArray>()
+                val tag = response.headers[HttpHeaders.ETag]
+                if (file != null && tagFile != null && tag != null) withContext(Dispatchers.IO) {
+                    runCatching {
+                        file.parentFile?.mkdirs()
+                        // Model first, tag last: a crash in between leaves no tag, so no stale pair.
+                        tagFile.delete()
+                        File(file.parentFile, file.name + ".tmp").apply { writeBytes(bytes); renameTo(file) }
+                        tagFile.writeText(tag)
+                    }
+                }
+                bytes
+            }
+            else -> saved?.first ?: throw BookingException("Server answered ${response.status.value} ${response.status.description}")
+        }
     }
 
     private suspend fun venue(venueId: String): Venue = venueLock.withLock {

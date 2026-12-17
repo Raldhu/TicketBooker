@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
  * Test mode only: real card numbers are refused, and nothing is ever charged.
  */
 @Serializable
-enum class PaymentStatus { REQUIRES_PAYMENT, REQUIRES_ACTION, SUCCEEDED, FAILED }
+enum class PaymentStatus { REQUIRES_PAYMENT, REQUIRES_ACTION, SUCCEEDED, FAILED, REFUNDED }
 
 @Serializable
 data class PaymentIntent(

@@ -15,6 +15,7 @@ logback = "1.5.18"
 # 3.6.x is the newest SceneView built with Kotlin < 2.3 (4.x needs Kotlin 2.4).
 sceneview = "3.6.0"
 zxing = "3.5.3"
+zxingAndroidEmbedded = "4.3.0"
 sqliteJdbc = "3.49.1.0"
 
 [libraries]
@@ -53,6 +54,7 @@ logback-classic = { group = "ch.qos.logback", name = "logback-classic", version.
 kotlin-test-junit = { group = "org.jetbrains.kotlin", name = "kotlin-test-junit", version.ref = "kotlin" }
 sceneview = { group = "io.github.sceneview", name = "sceneview", version.ref = "sceneview" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+zxing-android-embedded = { group = "com.journeyapps", name = "zxing-android-embedded", version.ref = "zxingAndroidEmbedded" }
 sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
 
 [plugins]

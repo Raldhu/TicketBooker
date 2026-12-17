@@ -5,6 +5,7 @@ import com.example.ticketbooker.data.FakeBookingApi
 import com.example.ticketbooker.server.db.SqliteBookingStore
 import org.slf4j.LoggerFactory
 import java.io.File
+import com.example.ticketbooker.tickets.TicketSigner
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import io.ktor.serialization.kotlinx.json.json
@@ -45,9 +46,25 @@ fun main() {
             holdTtlMillis = (System.getenv("HOLD_TTL_SECONDS")?.toLongOrNull() ?: 120L) * 1000,
             latencyMillis = 0,
             simulateCrowd = System.getenv("SIMULATE_CROWD")?.toBooleanStrictOrNull() ?: true,
+            signer = TicketSigner(signingKey(File(File(dbPath).absoluteFile.parentFile, "ticket-signing.key"))),
         )
         module(engine)
     }.start(wait = true)
+}
+
+/**
+ * The key that signs ticket codes. Made once and kept next to the database, so codes keep working
+ * after a restart. Anyone with this file can make valid tickets: never commit or share it.
+ */
+private fun signingKey(file: File): ByteArray {
+    System.getenv("TICKET_SIGNING_KEY")?.let { return TicketSigner.keyFromHex(it) }
+    if (file.exists()) return TicketSigner.keyFromHex(file.readText())
+    val key = TicketSigner.newKey()
+    file.parentFile?.mkdirs()
+    file.writeText(TicketSigner.keyToHex(key))
+    file.setReadable(false, false); file.setReadable(true, true) // owner only
+    file.setWritable(false, false); file.setWritable(true, true)
+    return key
 }
 
 fun Application.module(engine: FakeBookingApi) {

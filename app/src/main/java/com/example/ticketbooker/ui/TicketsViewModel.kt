@@ -7,7 +7,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ticketbooker.AppGraph
 import com.example.ticketbooker.data.BookingApi
+import com.example.ticketbooker.data.ScanResult
 import com.example.ticketbooker.data.Ticket
+import com.example.ticketbooker.data.TicketActionResult
 import com.example.ticketbooker.data.TicketStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,12 +23,16 @@ data class TicketsUiState(
     val loading: Boolean = true,
     /** Showing the copy saved on the phone because the server couldn't be reached. */
     val offline: Boolean = false,
+    /** The booking a cancel or transfer is running for. */
+    val busyRef: String? = null,
+    /** A one-off message for a snackbar. */
+    val message: String? = null,
 )
 
 class TicketsViewModel(
     private val api: BookingApi,
     private val store: TicketStore,
-    private val userId: String = AppGraph.currentUserId,
+    val userId: String = AppGraph.currentUserId,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(TicketsUiState())
@@ -36,13 +42,13 @@ class TicketsViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            // Show the saved copy straight away, then update from the server.
+            // Show the saved copy straight away, then replace it with the server's list.
             val cached = store.load()
             _ui.update { it.copy(tickets = cached, loading = true) }
             try {
-                val merged = store.merge(api.tickets(userId), cached)
-                store.save(merged)
-                _ui.update { TicketsUiState(merged, loading = false, offline = false) }
+                val fresh = api.tickets(userId).sortedByDescending { it.bookedAtMillis }
+                store.save(fresh)
+                _ui.update { it.copy(tickets = fresh, loading = false, offline = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -51,9 +57,80 @@ class TicketsViewModel(
         }
     }
 
+    /** Cancels a booking and refunds it. */
+    fun cancel(ref: String) = act(ref) {
+        when (val r = api.cancelBooking(ref, userId)) {
+            is TicketActionResult.Done -> "Booking cancelled. €${r.ticket.refundedAmount ?: r.ticket.totalPrice} refunded" +
+                (r.ticket.paidWith?.let { " to $it" } ?: "") + "."
+            is TicketActionResult.Refused -> r.message
+        }
+    }
+
+    /** Sends a ticket to another user. It leaves this phone's list. */
+    fun transfer(ref: String, toUserId: String) = act(ref) {
+        when (val r = api.transferTicket(ref, userId, toUserId.trim())) {
+            is TicketActionResult.Done -> "Ticket $ref sent to ${toUserId.trim()}."
+            is TicketActionResult.Refused -> r.message
+        }
+    }
+
+    fun messageShown() = _ui.update { it.copy(message = null) }
+
+    private fun act(ref: String, action: suspend () -> String) {
+        if (_ui.value.busyRef != null) return
+        _ui.update { it.copy(busyRef = ref) }
+        viewModelScope.launch {
+            val message = try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't reach the server. Nothing was changed; try again."
+            }
+            _ui.update { it.copy(busyRef = null, message = message) }
+            refresh()
+        }
+    }
+
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer { TicketsViewModel(AppGraph.bookingApi, AppGraph.ticketStore) }
+        }
+    }
+}
+
+/** The gate scanner: sends each scanned code to the server and shows the verdict. */
+class ScannerViewModel(private val api: BookingApi) : ViewModel() {
+
+    sealed interface State {
+        data object Idle : State
+        data object Checking : State
+        data class Result(val result: ScanResult) : State
+        data class Failed(val message: String) : State
+    }
+
+    private val _state = MutableStateFlow<State>(State.Idle)
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    fun check(code: String) {
+        if (code.isBlank() || _state.value == State.Checking) return
+        _state.value = State.Checking
+        viewModelScope.launch {
+            _state.value = try {
+                State.Result(api.scanTicket(code.trim()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                State.Failed("Couldn't reach the server, so the ticket wasn't checked. Try again.")
+            }
+        }
+    }
+
+    fun reset() { _state.value = State.Idle }
+
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer { ScannerViewModel(AppGraph.bookingApi) }
         }
     }
 }

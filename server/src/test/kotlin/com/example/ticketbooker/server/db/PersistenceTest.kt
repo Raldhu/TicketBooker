@@ -34,6 +34,7 @@ class PersistenceTest {
     private val scopes = ArrayList<CoroutineScope>()
     private val stores = ArrayList<SqliteBookingStore>()
     private var now = 1_000_000L
+    private val signer = com.example.ticketbooker.tickets.TicketSigner.random() // same key across "restarts", like the server's key file
 
     private fun start(): FakeBookingApi {
         stores.forEach { it.close() }
@@ -41,7 +42,7 @@ class PersistenceTest {
         val store = SqliteBookingStore(dbPath).also { stores += it }
         return FakeBookingApi(
             scope = scope, clock = { now }, holdTtlMillis = 60_000, latencyMillis = 0,
-            simulateCrowd = false, initialClaims = { emptyMap() }, store = store,
+            simulateCrowd = false, initialClaims = { emptyMap() }, store = store, signer = signer,
         )
     }
 
@@ -149,5 +150,37 @@ class PersistenceTest {
         assertEquals(paid, second.pay(payment.id, ok))
         assertEquals(1, second.tickets("alice").size)
         assertEquals(PaymentStatus.SUCCEEDED, second.findPayment(payment.id)?.status)
+    }
+
+    @Test
+    fun cancelTransferAndScan_surviveRestart() = runBlocking<Unit> {
+        val first = start()
+        fun buy(api: FakeBookingApi, seatIds: List<String>) = runBlocking {
+            val hold = assertIs<HoldResult.Success>(api.holdSeats(event.id, seatIds, "alice")).hold
+            assertIs<PaymentResult.Succeeded>(api.payWithTestCard(hold.id)).ticket
+        }
+        val cancelled = buy(first, seats.take(1))
+        val given = buy(first, seats.drop(1).take(1))
+        val scanned = buy(first, seats.drop(2).take(1))
+        assertIs<com.example.ticketbooker.data.TicketActionResult.Done>(first.cancelBooking(cancelled.bookingRef, "alice"))
+        val moved = assertIs<com.example.ticketbooker.data.TicketActionResult.Done>(first.transferTicket(given.bookingRef, "alice", "bob")).ticket
+        assertEquals(com.example.ticketbooker.data.ScanResult.Verdict.ADMIT, first.scanTicket(scanned.qr!!).verdict)
+
+        val second = start()
+        val claims = second.seatClaims(event.id).value
+        assertNull(claims[seats[0]], "cancelled seat is free")
+        assertEquals(SeatClaim(SeatClaim.State.BOOKED, "bob"), claims[seats[1]])
+        assertEquals(
+            mapOf(cancelled.bookingRef to com.example.ticketbooker.data.TicketStatus.CANCELLED, scanned.bookingRef to com.example.ticketbooker.data.TicketStatus.ACTIVE),
+            second.tickets("alice").associate { it.bookingRef to it.status },
+        )
+        assertEquals(moved.qr, second.tickets("bob").single().qr)
+        assertEquals(com.example.ticketbooker.data.ScanResult.Verdict.OLD_COPY, second.scanTicket(given.qr!!).verdict)
+        assertEquals(com.example.ticketbooker.data.ScanResult.Verdict.ALREADY_USED, second.scanTicket(scanned.qr!!).verdict)
+        // The refund is recorded with the payment.
+        val refunds = java.sql.DriverManager.getConnection("jdbc:sqlite:$dbPath").use { c ->
+            c.createStatement().executeQuery("SELECT count(*) FROM payments WHERE status = 'REFUNDED'").use { it.getInt(1) }
+        }
+        assertEquals(1, refunds)
     }
 }

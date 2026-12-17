@@ -153,7 +153,7 @@ class SqliteBookingStore(path: String) : BookingStore, AutoCloseable {
         update(
             "INSERT INTO bookings (ref, user_id, event_id, total, booked_at, ticket) VALUES (?, ?, ?, ?, ?, ?)",
             ticket.bookingRef, userId, ticket.eventId, ticket.totalPrice, ticket.bookedAtMillis,
-            Wire.json.encodeToString(Ticket.serializer(), ticket),
+            ticketJson(ticket),
         )
         ticket.seats.forEach { seat ->
             update("INSERT INTO booked_seats (event_id, seat_id, ref, user_id) VALUES (?, ?, ?, ?)",
@@ -175,6 +175,23 @@ class SqliteBookingStore(path: String) : BookingStore, AutoCloseable {
     override fun saveNextId(nextId: Long) {
         update("INSERT INTO counters (name, value) VALUES ('next_id', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", nextId)
     }
+
+    @Synchronized
+    override fun updateTicket(ticket: Ticket, userId: String) = transaction {
+        update("UPDATE bookings SET user_id = ?, ticket = ? WHERE ref = ?", userId, ticketJson(ticket), ticket.bookingRef)
+        update("UPDATE booked_seats SET user_id = ? WHERE ref = ?", userId, ticket.bookingRef)
+    }
+
+    @Synchronized
+    override fun cancel(ticket: Ticket, payment: PaymentIntent?) = transaction {
+        // The booking row stays (with its cancelled ticket) as the record; the seats go back on sale.
+        update("UPDATE bookings SET ticket = ? WHERE ref = ?", ticketJson(ticket), ticket.bookingRef)
+        update("DELETE FROM booked_seats WHERE ref = ?", ticket.bookingRef)
+        if (payment != null) writePayment(payment)
+    }
+
+    /** Stored without its code: codes are signed fresh on every response. */
+    private fun ticketJson(t: Ticket) = Wire.json.encodeToString(Ticket.serializer(), t.copy(qr = null))
 
     @Synchronized
     override fun close() = db.close()

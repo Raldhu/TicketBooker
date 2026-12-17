@@ -51,7 +51,56 @@ data class Ticket(
     val paidWith: String? = null,
     /** Kick-off, epoch millis; 0 for tickets from before dates were tracked. */
     val startsAtMillis: Long = 0,
-)
+    /** ACTIVE until it's cancelled (and refunded). */
+    val status: TicketStatus = TicketStatus.ACTIVE,
+    /** Goes up by one on every transfer, so codes held by earlier owners stop working. */
+    val issue: Int = 1,
+    /** When the gate scanned it in; null until then. */
+    val usedAtMillis: Long? = null,
+    val cancelledAtMillis: Long? = null,
+    /** Amount returned to the card when cancelled. */
+    val refundedAmount: Int? = null,
+    /** Set when someone else sent this ticket to its current owner. */
+    val transferredFrom: String? = null,
+    /** The signed code the gate scans. Filled in by the server on every response; never stored. */
+    val qr: String? = null,
+) {
+    val isActive get() = status == TicketStatus.ACTIVE
+}
+
+@Serializable
+enum class TicketStatus { ACTIVE, CANCELLED }
+
+/** Outcome of cancelling or transferring a ticket. */
+sealed interface TicketActionResult {
+    /** [ticket] is the ticket as it is now (cancelled, or as the new owner holds it). */
+    data class Done(val ticket: Ticket) : TicketActionResult
+    /** Nothing changed. [code] is machine-readable (e.g. EVENT_STARTED); [message] is for people. */
+    data class Refused(val code: String, val message: String) : TicketActionResult
+}
+
+/** What the gate sees when it scans a code. */
+@Serializable
+data class ScanResult(
+    val verdict: Verdict,
+    val message: String,
+    /** The ticket, when the code is genuine. */
+    val ticket: Ticket? = null,
+) {
+    enum class Verdict {
+        /** Genuine, active, first scan: let them in (the ticket is now marked used). */
+        ADMIT,
+        /** Genuine but already scanned in. */
+        ALREADY_USED,
+        CANCELLED,
+        /** Genuine, but the ticket was transferred since: this is an old copy. */
+        OLD_COPY,
+        /** The event has ended. */
+        EXPIRED,
+        /** Not a code we signed (made up or altered). */
+        FORGED,
+    }
+}
 
 @Serializable
 data class TicketSeat(val seatId: String, val standName: String, val row: Int, val number: Int, val price: Int)
@@ -92,6 +141,18 @@ interface BookingApi {
 
     /** Everything [userId] has bought, newest first. */
     suspend fun tickets(userId: String): List<Ticket>
+
+    /** Cancels a booking before kick-off: frees its seats and refunds the card in full. */
+    suspend fun cancelBooking(bookingRef: String, userId: String): TicketActionResult =
+        throw UnsupportedOperationException("cancelBooking")
+
+    /** Gives a ticket to [toUserId]. The old owner's code stops working. */
+    suspend fun transferTicket(bookingRef: String, fromUserId: String, toUserId: String): TicketActionResult =
+        throw UnsupportedOperationException("transferTicket")
+
+    /** The gate: checks a scanned code and, if it's valid, marks the ticket used. */
+    suspend fun scanTicket(code: String): ScanResult =
+        throw UnsupportedOperationException("scanTicket")
 
     companion object {
         const val MAX_SEATS_PER_HOLD = 6

@@ -1,5 +1,8 @@
 package com.example.ticketbooker.data
 
+import com.example.ticketbooker.api.ScanRequest
+import com.example.ticketbooker.api.TransferRequest
+
 import android.util.Log
 import com.example.ticketbooker.api.AuthenticateRequest
 import com.example.ticketbooker.api.PayRequest
@@ -169,7 +172,7 @@ class RemoteBookingApi(
                 when (body.payment.status) {
                     PaymentStatus.SUCCEEDED -> PaymentResult.Succeeded(body.payment, body.ticket ?: throw unexpected(response))
                     PaymentStatus.REQUIRES_ACTION -> PaymentResult.RequiresAction(body.payment)
-                    PaymentStatus.FAILED, PaymentStatus.REQUIRES_PAYMENT -> PaymentResult.Declined(body.payment)
+                    PaymentStatus.FAILED, PaymentStatus.REQUIRES_PAYMENT, PaymentStatus.REFUNDED -> PaymentResult.Declined(body.payment)
                 }
             }
             HttpStatusCode.Gone -> PaymentResult.HoldExpired
@@ -185,6 +188,42 @@ class RemoteBookingApi(
             HttpStatusCode.NoContent -> null
             else -> throw unexpected(response)
         }
+    }
+
+    override suspend fun cancelBooking(bookingRef: String, userId: String): TicketActionResult = ticketAction {
+        client.post("/me/tickets/$bookingRef/cancel") { header(Wire.USER_HEADER, userId) }
+    }
+
+    override suspend fun transferTicket(bookingRef: String, fromUserId: String, toUserId: String): TicketActionResult = ticketAction {
+        client.post("/me/tickets/$bookingRef/transfer") {
+            header(Wire.USER_HEADER, fromUserId)
+            contentType(ContentType.Application.Json)
+            setBody(TransferRequest(toUserId))
+        }
+    }
+
+    private suspend fun ticketAction(block: suspend () -> HttpResponse): TicketActionResult {
+        val response = call(block)
+        return when (response.status) {
+            HttpStatusCode.OK -> TicketActionResult.Done(response.body())
+            HttpStatusCode.NotFound, HttpStatusCode.Forbidden, HttpStatusCode.Conflict, HttpStatusCode.UnprocessableEntity -> {
+                val error = response.body<ErrorResponse>()
+                TicketActionResult.Refused(error.code, error.message)
+            }
+            else -> throw unexpected(response)
+        }
+    }
+
+    override suspend fun scanTicket(code: String): ScanResult {
+        val response = call {
+            client.post("/gate/scan") {
+                asUser()
+                contentType(ContentType.Application.Json)
+                setBody(ScanRequest(code))
+            }
+        }
+        if (response.status != HttpStatusCode.OK) throw unexpected(response)
+        return response.body()
     }
 
     private fun HttpRequestBuilder.asUser() = header(Wire.USER_HEADER, userId)

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/media/icon.png" alt="TicketBooker icon: a gold ticket with a football pitch inside" width="96"></p>
+
 # TicketBooker
 
 **Book stadium seats in 3D.** Pick an event, see the stadium from above, tap a stand for its prices and free seats, zoom in, check the view from any seat, hold seats in a basket, pay (test mode) and get a ticket with a QR code. Android app (Jetpack Compose + SceneView) with a Kotlin/Ktor backend.
@@ -23,13 +25,18 @@
 - **Stand view** with sliding along long stands and a "you are here" mini map; **seat view** to look around from any seat.
 - **Basket** of up to 6 seats with one shared hold timer, plus "find N seats together".
 - **Sandbox payments** modelled on real card processors: server-side pricing, declines, card verification, safe retries. Nothing is ever charged.
-- **My tickets** with QR codes, saved for offline use, expiring after the event.
+- **My tickets** with **signed QR codes**, saved for offline use, expiring after the event.
+- **Cancel and refund** before kick-off, and **transfer** a ticket to another user (the old copy stops working).
+- **Gate scanner** for staff: camera or typed code; admits each ticket once and spots forged, cancelled and transferred-away codes.
+- **Stadium models saved on the phone**, downloaded again only when they change.
 - **Rolling event dates** with countdowns, in the phone's time zone; event search.
 - **Ktor server** with SQLite, so bookings survive restarts; simulated crowd of other buyers.
 
 **Stack:** Kotlin · Jetpack Compose · Material 3 · SceneView/Filament · Ktor (server and client) · kotlinx.serialization · SQLite · ZXing.
 
-> **Development project only.** Login is fake, payments are a sandbox, ticket QR codes are not signed, and real stadium names (Wembley, FC Barcelona) are placeholders. See [Not production-ready yet](#not-production-ready-yet).
+📖 **New to the project?** Read the [Project Guide](docs/PROJECT_GUIDE.md): how everything works, every file explained, problems we solved, scaling, and Q&A.
+
+> **Development project only.** Login is fake, payments are a sandbox, anyone can use the gate scanner, and real stadium names (Wembley, FC Barcelona) are placeholders. See [Not production-ready yet](#not-production-ready-yet).
 
 ---
 
@@ -123,6 +130,7 @@ Login is fake: the app sends `X-User-Id: me` on every request. With `curl`, use 
 | `DB_PATH` | `data/bookings.db` (scripts use `server/data/bookings.db`) | SQLite file |
 | `HOLD_TTL_SECONDS` | `120` | How long a basket is held |
 | `SIMULATE_CROWD` | `true` | Fake other buyers holding and buying random seats, so the map moves. Set `false` for repeatable testing |
+| `TICKET_SIGNING_KEY` | (from `server/data/ticket-signing.key`) | Hex key that signs ticket codes; created on first start if missing. Keep it secret |
 
 Example: `HOLD_TTL_SECONDS=20 SIMULATE_CROWD=false ./scripts/start-server.sh` makes expiry easy to test.
 
@@ -200,7 +208,16 @@ Versions: Kotlin 2.2.10, AGP 9.5.3, compileSdk 37, minSdk 24, Ktor 3.3.3, SceneV
 6. **Seat view.** Tapping a seat moves the camera to that seat's eye position so you see the pitch from there.
 7. **Basket.** "Hold" or "Add seat" calls `POST /events/{id}/holds`. The server keeps one basket per user per event, with one shared deadline (default 120 s). The app counts down; when the server's feed shows your hold vanished, the app knows it expired.
 8. **Checkout** (see below). A successful payment turns the hold into a booking and returns a `Ticket`.
-9. **My tickets.** `GET /me/tickets`. The app keeps a JSON copy (`TicketStore`) so tickets show offline. Each ticket has a QR code drawn with ZXing (payload `TICKETBOOKER|ref|eventId|seatIds`).
+9. **My tickets.** `GET /me/tickets`. The app keeps a JSON copy (`TicketStore`) so tickets show offline; when the server answers, its list replaces the copy. Each ticket's QR code (drawn with ZXing) is the signed code described below.
+10. **Cancel, transfer, gate.** See *Tickets after purchase* below.
+
+### Tickets after purchase
+
+- **Signed codes.** The server signs every ticket code with HMAC-SHA256 (`TicketSigner`): `TB1|<ref>|<event>|<issue>|<signature>`. Editing any character or making one up breaks the signature. The key is created once at `server/data/ticket-signing.key` (or set `TICKET_SIGNING_KEY` as hex); never commit or share it: whoever has it can make valid tickets.
+- **Gate** (`POST /gate/scan`, the *Gate* button in My tickets). Answers ADMIT (and marks the ticket used), ALREADY USED, CANCELLED, OLD COPY, EVENT ENDED or NOT VALID. The scanner screen uses the camera (ZXing Android Embedded) or a typed code.
+- **Cancel** (`POST /me/tickets/{ref}/cancel`). Before kick-off and before the gate scans it: the seats go back on sale, the payment becomes REFUNDED (in full, at once, in the sandbox) and the ticket is kept as CANCELLED.
+- **Transfer** (`POST /me/tickets/{ref}/transfer`). Same rules. The ticket moves to the other user ID (shown with a Copy button at the top of My tickets), its *issue* number goes up, so the sender's old code is recognised as an OLD COPY.
+- **Saved stadium models.** The server sends each model with an ETag (a hash of its bytes). The phone keeps the model in its cache folder and next time sends `If-None-Match`; an unchanged model costs a 304 answer with no download. With no connection the saved copy is used.
 
 ### Checkout and payments
 
@@ -264,7 +281,7 @@ Every request carries `X-User-Id` (fake login). JSON everywhere.
 | `GET /events` | | 200 list of events |
 | `GET /events/{eventId}` | | 200 event with its venue layout (with OSM attribution if imported), 404 |
 | `GET /venues/{venueId}` | | 200 venue layout |
-| `GET /venues/{venueId}/model.glb` | | 200 binary 3D model (cached) |
+| `GET /venues/{venueId}/model.glb` | `If-None-Match` header (optional) | 200 binary 3D model with ETag · 304 unchanged |
 | `GET /events/{eventId}/seats` | | 200 snapshot of seat claims |
 | `WS /events/{eventId}/seats/live` | | stream of seat-claim updates |
 | `GET /events/{eventId}/holds/active` | | 200 your active basket, 204 none |
@@ -274,7 +291,10 @@ Every request carries `X-User-Id` (fake login). JSON everywhere.
 | `POST /holds/{holdId}/payments` | | 201 PaymentIntent · 410 HOLD_EXPIRED |
 | `POST /payments/{paymentId}/confirm` | `{"cardToken":"…"}` | 200 PaymentResponse (SUCCEEDED / REQUIRES_ACTION / FAILED) · 410 HOLD_EXPIRED · 409 BASKET_CHANGED · 403 · 404 |
 | `POST /payments/{paymentId}/authenticate` | `{"approve":true}` | same as confirm |
-| `GET /me/tickets` | | 200 your tickets, newest first |
+| `GET /me/tickets` | | 200 your tickets, newest first, each with its signed `qr` |
+| `POST /me/tickets/{ref}/cancel` | | 200 cancelled ticket · 409 CANCELLED / USED / EVENT_STARTED · 403 NOT_YOURS · 404 |
+| `POST /me/tickets/{ref}/transfer` | `{"toUserId":"…"}` | 200 ticket as the new owner has it · 422 BAD_RECIPIENT · 409 · 403 · 404 |
+| `POST /gate/scan` | `{"code":"TB1|…"}` | 200 `ScanResult` (verdict, message, ticket) |
 
 The full contract is documented in `shared/.../api/WireFormat.kt`.
 
@@ -287,10 +307,10 @@ SQLite at `server/data/bookings.db`, in WAL mode with foreign keys on. The schem
 | Table | Holds |
 |---|---|
 | `counters` | Next ID for holds, payments and booking refs (never repeat, even after restart) |
-| `bookings` | One row per booking: ref, user, event, total, time, full ticket JSON |
+| `bookings` | One row per booking: ref, current owner, event, total, time, full ticket JSON (status, issue, scanned-in time, refund). Cancelled bookings stay as a record |
 | `booked_seats` | Seat ownership; primary key (event, seat) so the database itself refuses a double sale. Deleted with its booking |
 | `holds`, `held_seats` | Open baskets with deadline and seat order |
-| `payments` | Every checkout and its latest status (including declines), with the PaymentIntent JSON |
+| `payments` | Every checkout and its latest status (including declines and refunds), with the PaymentIntent JSON |
 
 Look inside with `sqlite3 server/data/bookings.db` (stop the server before editing by hand; it keeps state in memory).
 
@@ -325,6 +345,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `data/SeatFinder.kt` | "Find N together": best block of adjacent free seats |
 | `data/DemoData.kt` | Built-in demo events and stadium, plus imported venues loaded from resources |
 | `data/VenueBuilder.kt` | Turns a compact venue description (stands, rows, seats per row) into full seats with IDs and 3D positions |
+| `tickets/TicketSigner.kt` | Signs and checks ticket codes (HMAC-SHA256, constant-time comparison), key helpers |
 | `payments/Payments.kt` | Payment sandbox: `PaymentIntent`, `PaymentStatus`, `PaymentResult`, the test cards and on-phone card checks (`TestCards.tokenize`, Luhn, brand), and `FakePaymentGateway` |
 | `geometry/Vec3.kt` | Small 3D vector type (X along pitch, Y up, Z across, metres) |
 | `geometry/StadiumGeometry.kt` | Layout of the generated placeholder stadium |
@@ -339,8 +360,8 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 
 | File | Purpose |
 |---|---|
-| `server/Application.kt` | Entry point: reads environment variables, opens the database, creates the engine, starts Ktor, closes the database on shutdown |
-| `server/BookingRoutes.kt` | All HTTP routes and the seat WebSocket; checks who owns a hold or payment; maps results to status codes; caches generated models |
+| `server/Application.kt` | Entry point: reads environment variables, opens the database, loads or creates the ticket signing key, creates the engine, starts Ktor, closes the database on shutdown |
+| `server/BookingRoutes.kt` | All HTTP routes and the seat WebSocket; checks who owns a hold or payment; ticket cancel, transfer and gate routes; maps results to status codes; caches generated models with ETags |
 | `server/db/SqliteBookingStore.kt` | SQLite implementation of `BookingStore`: schema migrations, transactions, loading state at startup |
 | `osm/OsmImporter.kt` | Command-line importer: finds a stadium (name, ID or coordinates) via Nominatim, downloads its surroundings via Overpass (falls back to the main OSM API), writes a venue file |
 | `osm/StadiumAnalysis.kt` | Geometry: finds the pitch, fits a rectangle, measures how deep each side's stands are, plans stands, tiers and prices |
@@ -353,22 +374,24 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `MainActivity.kt` | Starts the app; simple saved back stack between Events, Event and My tickets screens |
 | `AppGraph.kt` | Creates and shares the HTTP client, booking API, repository and ticket cache (manual dependency injection) |
 | `data/RemoteBookingApi.kt` | `BookingApi` over HTTP and WebSocket; maps status codes to results; reconnects the seat feed |
-| `data/EventRepository.kt` | Loads events, venues and 3D models from the server (`Remote…`) or the built-in demo (`Local…`) |
-| `data/TicketStore.kt` | Offline copy of tickets in `tickets.json` (atomic writes, merged with the server's list) |
+| `data/EventRepository.kt` | Loads events, venues and 3D models from the server (`Remote…`) or the built-in demo (`Local…`); saves models on the phone and re-downloads only when the ETag changes |
+| `data/TicketStore.kt` | Offline copy of tickets in `tickets.json` (atomic writes; replaced by the server's list when online) |
 | `ui/EventListScreen.kt` | Event list, "My tickets" button, server-unreachable hint |
 | `ui/EventsViewModels.kt` | Loading states for the event list and for opening one event (event + venue + model) |
 | `ui/VenueScreen.kt` | The 3D screen: top bar, hold timer banner, stand, seat, basket and booked cards, opens checkout |
 | `ui/VenueViewModel.kt` | All 3D-screen state: camera mode, seat statuses from the live feed, basket and timer, find-together, checkout steps |
 | `ui/StandMiniMap.kt` | "You are here" map in the stand view: seat dots by status, the on-screen frame, tap or drag to jump |
 | `ui/CheckoutSheet.kt` | Test-mode checkout: order summary, card form with formatting, test card list, processing and verify steps |
-| `ui/MyTicketsScreen.kt` | Ticket list; tap to show the QR code; offline label |
-| `ui/TicketsViewModel.kt` | Shows cached tickets first, then the server's, and saves the merge |
+| `ui/MyTicketsScreen.kt` | Ticket list with your user ID; tap to show the QR code; Transfer and Cancel & refund with confirmation; cancelled and scanned-in states; offline label |
+| `ui/TicketsViewModel.kt` | Shows saved tickets first, then the server's list; cancel and transfer; also `ScannerViewModel` for the gate |
+| `ui/ScannerScreen.kt` | Gate scanner: asks for the camera, scans QR codes (or a typed code), shows the verdict in large colours |
+| `res/drawable/ic_launcher_*.xml`, `res/mipmap-*/` | App icon: a gold ticket with a pitch inside (adaptive and themed versions; images for Android 7) |
 | `ui/theme/Color.kt`, `Theme.kt`, `Type.kt` | Dark night-stadium theme, colours and fonts |
 | `render/StadiumScene.kt` | SceneView setup: loads models, lighting, camera, handles taps |
 | `render/Camera.kt` | Camera positions (overview, stand with sliding, seat), smooth transitions, fit-to-venue, tap-to-world math |
 | `render/SeatModels.kt` | Splits stands into seat blocks, picks each seat's look and detail level, and rebuilds only blocks that changed |
 | `render/StadiumOverlay.kt` | 2D layer over the 3D view: sky, stand highlights, price labels; booking colours (`SceneColors`) |
-| `AndroidManifest.xml` | Permissions (internet) and network security config |
+| `AndroidManifest.xml` | Permissions (internet; camera comes with the scanner library and is asked for when used), network security config, scanner screen orientation |
 | `res/xml/network_security_config.xml` | Release: HTTPS, except plain HTTP to localhost and the emulator host |
 | `debug/res/xml/network_security_config.xml` | Debug: allows plain HTTP to the dev server |
 
@@ -376,7 +399,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 
 ## Tests
 
-`./gradlew test` runs 70 tests:
+`./gradlew test` runs 77 tests:
 
 | File | Covers |
 |---|---|
@@ -388,8 +411,9 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `shared/.../data/SeatFinderTest.kt` | Find-together picks |
 | `shared/.../model3d/GlbTest.kt` | Generated models are valid; imported venues load; a seat block is one draw call and detail costs more |
 | `shared/.../payments/PaymentsTest.kt` | Card checks, every test card's outcome, expired and changed baskets never charged, repeated payments |
-| `server/.../BookingRoutesTest.kt` | HTTP routes end to end, including payments and ownership checks |
-| `server/.../db/PersistenceTest.kt` | Bookings, holds and payments survive restarts; the database refuses double sales |
+| `server/.../BookingRoutesTest.kt` | HTTP routes end to end, including payments, ownership checks, cancel, transfer, gate and model ETags |
+| `server/.../db/PersistenceTest.kt` | Bookings, holds, payments, cancellations, transfers and scans survive restarts; the database refuses double sales |
+| `shared/.../tickets/TicketLifecycleTest.kt` | Code signing (edits, other keys, old format rejected); admit once; cancel refunds and frees seats; transfer moves ownership and old codes become old copies |
 | `server/.../osm/StadiumAnalysisTest.kt` | Stadium analysis on synthetic shapes |
 | `app/.../ui/VenueViewModelTest.kt` | Screen logic: basket, find-together, checkout (decline, verify, bad card, expiry), server down |
 
@@ -401,7 +425,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 |---|---|---|
 | Login | `X-User-Id` header, trusted blindly | Google sign-in (Credential Manager) with server-side token checks, or Firebase Auth |
 | Payments | Sandbox | A real provider (Stripe, Adyen…) via its app library and server confirmation |
-| Tickets | QR not signed | Sign the QR payload on the server and check it at the gate |
+| Gate | Signed codes, but any user can scan | Only staff accounts may call `/gate/scan` |
 | Names and data | Real stadium and club names as placeholders | Licensing; keep OSM attribution (ODbL) |
 | Package | `com.example.ticketbooker` | Your own package name before release |
 | Transport | HTTP in debug | HTTPS |

@@ -5,6 +5,7 @@ import com.example.ticketbooker.payments.FakePaymentGateway
 import com.example.ticketbooker.payments.PaymentIntent
 import com.example.ticketbooker.payments.PaymentResult
 import com.example.ticketbooker.payments.PaymentStatus
+import com.example.ticketbooker.tickets.TicketSigner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -41,6 +42,8 @@ class FakeBookingApi(
     private val simulateCrowd: Boolean = true,
     private val initialClaims: (eventId: String) -> Map<String, SeatClaim> = ::demoClaims,
     private val store: BookingStore = NoBookingStore,
+    /** Signs ticket codes. The server passes one with a key kept on disk, so codes survive restarts. */
+    private val signer: TicketSigner = TicketSigner.random(),
 ) : BookingApi {
 
     private val mutex = Mutex()
@@ -163,7 +166,7 @@ class FakeBookingApi(
             val payment = payments[paymentId] ?: return@withLock PaymentResult.HoldExpired
             when (payment.status) {
                 // Paying twice (a retried request, a double tap) returns the first result.
-                PaymentStatus.SUCCEEDED -> return@withLock succeededLocked(payment)
+                PaymentStatus.SUCCEEDED, PaymentStatus.REFUNDED -> return@withLock succeededLocked(payment)
                 PaymentStatus.REQUIRES_ACTION -> return@withLock PaymentResult.RequiresAction(payment)
                 PaymentStatus.REQUIRES_PAYMENT, PaymentStatus.FAILED -> Unit
             }
@@ -190,7 +193,7 @@ class FakeBookingApi(
         return mutex.withLock {
             val payment = payments[paymentId] ?: return@withLock PaymentResult.HoldExpired
             when (payment.status) {
-                PaymentStatus.SUCCEEDED -> succeededLocked(payment)
+                PaymentStatus.SUCCEEDED, PaymentStatus.REFUNDED -> succeededLocked(payment)
                 PaymentStatus.REQUIRES_PAYMENT, PaymentStatus.FAILED -> PaymentResult.Declined(payment)
                 PaymentStatus.REQUIRES_ACTION -> when {
                     !approve -> {
@@ -243,11 +246,13 @@ class FakeBookingApi(
         }
         tickets += ticket
         ticketOwners[ref] = hold.userId
-        return PaymentResult.Succeeded(paid, ticket)
+        return PaymentResult.Succeeded(paid, signed(ticket))
     }
 
     private fun succeededLocked(payment: PaymentIntent): PaymentResult =
-        PaymentResult.Succeeded(payment, tickets.first { it.bookingRef == payment.bookingRef })
+        PaymentResult.Succeeded(payment, signed(tickets.first { it.bookingRef == payment.bookingRef }))
+
+    private fun signed(t: Ticket) = t.copy(qr = signer.sign(t))
 
     private fun saveLocked(payment: PaymentIntent) {
         store.savePayment(payment)
@@ -257,7 +262,98 @@ class FakeBookingApi(
     override suspend fun activeHold(eventId: String, userId: String): Hold? = mutex.withLock { activeHoldLocked(eventId, userId) }
 
     override suspend fun tickets(userId: String): List<Ticket> = mutex.withLock {
-        tickets.filter { ticketOwners[it.bookingRef] == userId }.sortedByDescending { it.bookedAtMillis }
+        tickets.filter { ticketOwners[it.bookingRef] == userId }.sortedByDescending { it.bookedAtMillis }.map(::signed)
+    }
+
+    override suspend fun cancelBooking(bookingRef: String, userId: String): TicketActionResult {
+        delay(latencyMillis)
+        return mutex.withLock {
+            val ticket = changeableLocked(bookingRef, userId) { return@withLock it }
+            val payment = payments.values.firstOrNull { it.bookingRef == bookingRef && it.status == PaymentStatus.SUCCEEDED }
+            // A real processor refunds asynchronously; the sandbox refunds at once and in full.
+            val refunded = payment?.copy(status = PaymentStatus.REFUNDED)
+            val cancelled = ticket.copy(status = TicketStatus.CANCELLED, cancelledAtMillis = clock(), refundedAmount = ticket.totalPrice)
+            store.cancel(cancelled, refunded)
+            replaceLocked(cancelled)
+            if (refunded != null) payments[refunded.id] = refunded
+            feed(ticket.eventId).update { m ->
+                m - ticket.seats.map { it.seatId }.filter { m[it]?.state == SeatClaim.State.BOOKED }.toSet()
+            }
+            TicketActionResult.Done(signed(cancelled))
+        }
+    }
+
+    override suspend fun transferTicket(bookingRef: String, fromUserId: String, toUserId: String): TicketActionResult {
+        delay(latencyMillis)
+        val to = toUserId.trim()
+        return mutex.withLock {
+            val ticket = changeableLocked(bookingRef, fromUserId) { return@withLock it }
+            when {
+                to.isEmpty() || to.length > 64 || to.any { it.isWhitespace() } ->
+                    return@withLock TicketActionResult.Refused("BAD_RECIPIENT", "That doesn't look like a user ID.")
+                to == fromUserId ->
+                    return@withLock TicketActionResult.Refused("BAD_RECIPIENT", "That's your own ID.")
+            }
+            val moved = ticket.copy(issue = ticket.issue + 1, transferredFrom = fromUserId)
+            store.updateTicket(moved, to)
+            replaceLocked(moved)
+            ticketOwners[bookingRef] = to
+            feed(ticket.eventId).update { m ->
+                m + ticket.seats.map { it.seatId }.filter { m[it]?.state == SeatClaim.State.BOOKED }
+                    .associateWith { SeatClaim(SeatClaim.State.BOOKED, to) }
+            }
+            TicketActionResult.Done(signed(moved))
+        }
+    }
+
+    override suspend fun scanTicket(code: String): ScanResult {
+        val parsed = signer.verify(code)
+            ?: return ScanResult(ScanResult.Verdict.FORGED, "Not a genuine ticket code. Don't admit.")
+        return mutex.withLock {
+            val ticket = tickets.firstOrNull { it.bookingRef == parsed.bookingRef && it.eventId == parsed.eventId }
+                ?: return@withLock ScanResult(ScanResult.Verdict.FORGED, "No such booking. Don't admit.")
+            val owner = ticketOwners.getValue(ticket.bookingRef)
+            val seats = "${ticket.seats.size} " + if (ticket.seats.size == 1) "seat" else "seats"
+            when {
+                ticket.status == TicketStatus.CANCELLED ->
+                    ScanResult(ScanResult.Verdict.CANCELLED, "This booking was cancelled and refunded. Don't admit.", signed(ticket))
+                parsed.issue != ticket.issue ->
+                    ScanResult(ScanResult.Verdict.OLD_COPY, "This ticket was transferred to someone else; this is an old copy. Don't admit.")
+                EventSchedule.isOver(ticket.startsAtMillis, clock()) ->
+                    ScanResult(ScanResult.Verdict.EXPIRED, "This event has ended.", signed(ticket))
+                ticket.usedAtMillis != null ->
+                    ScanResult(ScanResult.Verdict.ALREADY_USED, "Already scanned in. Don't admit again.", signed(ticket))
+                else -> {
+                    val used = ticket.copy(usedAtMillis = clock())
+                    store.updateTicket(used, owner)
+                    replaceLocked(used)
+                    ScanResult(ScanResult.Verdict.ADMIT, "Valid. Admit $seats.", signed(used))
+                }
+            }
+        }
+    }
+
+    /**
+     * Must be called with [mutex] held. The ticket if [userId] owns it and can still cancel or
+     * transfer it; otherwise hands the refusal to [refuse] (which returns from the caller).
+     */
+    private inline fun changeableLocked(ref: String, userId: String, refuse: (TicketActionResult.Refused) -> Nothing): Ticket {
+        val ticket = tickets.firstOrNull { it.bookingRef == ref }
+        val problem = when {
+            ticket == null -> "NOT_FOUND" to "No such booking."
+            ticketOwners[ref] != userId -> "NOT_YOURS" to "This ticket belongs to someone else."
+            ticket.status == TicketStatus.CANCELLED -> "CANCELLED" to "This booking is already cancelled."
+            ticket.usedAtMillis != null -> "USED" to "This ticket has already been scanned at the gate."
+            ticket.startsAtMillis in 1..clock() -> "EVENT_STARTED" to "The event has started; tickets can't be changed now."
+            else -> null
+        }
+        if (problem != null) refuse(TicketActionResult.Refused(problem.first, problem.second))
+        return ticket!!
+    }
+
+    private fun replaceLocked(t: Ticket) {
+        val i = tickets.indexOfFirst { it.bookingRef == t.bookingRef }
+        tickets[i] = t
     }
 
     /** The hold if it still exists (not expired, released or paid). Used by the server to check ownership. */

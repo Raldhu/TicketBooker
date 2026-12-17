@@ -40,16 +40,18 @@ object AppGraph {
     }
 
     private lateinit var filesDir: java.io.File
+    private lateinit var cacheDir: java.io.File
 
     /** Call once from the activity before using anything that touches storage. */
     fun init(context: android.content.Context) {
         if (!::filesDir.isInitialized) filesDir = context.applicationContext.filesDir
+        if (!::cacheDir.isInitialized) cacheDir = context.applicationContext.cacheDir
     }
 
     /** Tickets saved on the phone for offline use. */
     val ticketStore: TicketStore by lazy { TicketStore(java.io.File(filesDir, "tickets.json")) }
 
     val eventRepository: EventRepository by lazy {
-        if (useFake) LocalEventRepository() else RemoteEventRepository(httpClient)
+        if (useFake) LocalEventRepository() else RemoteEventRepository(httpClient, java.io.File(cacheDir, "venue-models"))
     }
 }

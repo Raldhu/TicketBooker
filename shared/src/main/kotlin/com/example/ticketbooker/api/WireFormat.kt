@@ -148,6 +148,12 @@ data class AuthenticateRequest(val approve: Boolean)
 data class PaymentResponse(val payment: PaymentIntent, val ticket: Ticket? = null)
 
 @Serializable
+data class TransferRequest(val toUserId: String)
+
+@Serializable
+data class ScanRequest(val code: String)
+
+@Serializable
 data class ErrorResponse(
     val code: String,
     val message: String,

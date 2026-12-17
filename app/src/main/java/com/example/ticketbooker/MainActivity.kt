@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.example.ticketbooker.ui.EventListScreen
 import com.example.ticketbooker.ui.EventScreen
 import com.example.ticketbooker.ui.MyTicketsScreen
+import com.example.ticketbooker.ui.ScannerScreen
 import com.example.ticketbooker.ui.theme.TicketBookerTheme
 
 class MainActivity : ComponentActivity() {
@@ -31,7 +32,8 @@ class MainActivity : ComponentActivity() {
                 fun pop() { stack = stack.substringBeforeLast("\n", "list") }
                 val route = stack.substringAfterLast("\n")
                 when {
-                    route == "tickets" -> MyTicketsScreen(onBack = ::pop, onBrowse = { stack = "list" })
+                    route == "tickets" -> MyTicketsScreen(onBack = ::pop, onBrowse = { stack = "list" }, onOpenScanner = { push("scanner") })
+                    route == "scanner" -> ScannerScreen(onBack = ::pop)
                     route.startsWith("event:") -> EventScreen(
                         route.removePrefix("event:"), onBack = ::pop, onOpenTickets = { push("tickets") },
                     )
