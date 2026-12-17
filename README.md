@@ -120,7 +120,7 @@ What the phone refuses before anything is sent:
 
 ### Users
 
-**Sign-in.** The app signs in with Google through Firebase Authentication and sends `Authorization: Bearer <Firebase ID token>` on every request. The server checks each token's signature against Google's public keys, and its project (`FIREBASE_PROJECT_ID`) and expiry; no service account or secret is needed. On first sign-in, tickets bought on that phone before login move to the account (`POST /me/claim-device`). `GET /me` tells the app who you are and whether you're gate staff (`STAFF_EMAILS`).
+**Sign-in.** The app signs in through Firebase Authentication, with Google or with an email and password (sign-up page, password reset, and an email confirmation link; the server ignores an email address until it is confirmed) and sends `Authorization: Bearer <Firebase ID token>` on every request. The server checks each token's signature against Google's public keys, and its project (`FIREBASE_PROJECT_ID`) and expiry; no service account or secret is needed. On first sign-in, tickets bought on that phone before login move to the account (`POST /me/claim-device`). `GET /me` tells the app who you are and whether you're gate staff (`STAFF_EMAILS`).
 
 **Development mode.** When no Firebase project is set (no `app/google-services.json`), the server trusts the `X-User-Id` header instead, so `curl` works with any name, e.g. `-H "X-User-Id: alice"`. The tests use this mode. Never expose a development-mode server.
 
@@ -427,7 +427,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 
 | Area | Now | Needed |
 |---|---|---|
-| Login | Done: Google sign-in via Firebase, tokens checked on the server | Email/password or phone sign-in; roles in a database instead of `STAFF_EMAILS` |
+| Login | Done: Google and email/password sign-in via Firebase, tokens checked on the server | Phone sign-in; roles in a database instead of `STAFF_EMAILS` |
 | Payments | Sandbox | A real provider (Stripe, Adyen…) via its app library and server confirmation |
 | Gate | Signed codes, but any user can scan | Only staff accounts may call `/gate/scan` |
 | Names and data | Real stadium and club names as placeholders | Licensing; keep OSM attribution (ODbL) |

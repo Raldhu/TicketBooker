@@ -15,6 +15,13 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.UserProfileChangeRequest
 import com.ticket.booker3d.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
 
 /**
- * Sign-in with Google through Firebase Authentication.
+ * Sign-in through Firebase Authentication: with Google, or with an email and password.
  *
  * How it fits together:
  * 1. Android's Credential Manager shows the Google account picker and returns a Google ID token.
@@ -93,6 +100,70 @@ class Account(context: Context) {
         } catch (e: Exception) {
             // Typically a network problem, or this build's signing key not being registered in Firebase.
             SignInResult.Failed("Sign-in failed: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** Signs in with an email and password made with [signUp]. */
+    suspend fun signInWithEmail(email: String, password: String): SignInResult = emailAction {
+        it.signInWithEmailAndPassword(email.trim(), password).await()
+    }
+
+    /**
+     * Makes an email/password account, sets its display name and sends a verification email.
+     * Until the email is verified the server doesn't trust it (no tickets can be sent to it, no staff rights).
+     */
+    suspend fun signUp(name: String, email: String, password: String): SignInResult = emailAction { auth ->
+        val user = auth.createUserWithEmailAndPassword(email.trim(), password).await().user ?: error("No user")
+        if (name.isNotBlank()) {
+            user.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(name.trim()).build()).await()
+        }
+        runCatching { user.sendEmailVerification().await() }
+    }
+
+    /** Emails a password-reset link. */
+    suspend fun sendPasswordReset(email: String): SignInResult = emailAction { it.sendPasswordResetEmail(email.trim()).await() }
+
+    /** Whether the signed-in account still has to verify its email (email/password accounts only). */
+    val needsVerification: Boolean get() = auth?.currentUser?.let { !it.isEmailVerified && it.email != null } == true
+
+    suspend fun resendVerification(): Boolean = runCatching { auth?.currentUser?.sendEmailVerification()?.await() }.isSuccess
+
+    /**
+     * Picks up a verification done in the email link: reloads the user and gets a fresh token
+     * (the old one still says "not verified"). Returns whether the email is now verified.
+     */
+    suspend fun refreshVerification(): Boolean {
+        val user = auth?.currentUser ?: return false
+        runCatching { user.reload().await() }
+        if (user.isEmailVerified) runCatching { user.getIdToken(true).await() }
+        _user.value = auth.currentUser
+        return user.isEmailVerified
+    }
+
+    private suspend fun emailAction(block: suspend (FirebaseAuth) -> Unit): SignInResult {
+        val auth = auth ?: return SignInResult.Failed("Sign-in isn't set up in this build.")
+        return try {
+            block(auth)
+            SignInResult.Done
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthWeakPasswordException) {
+            SignInResult.Failed("Choose a stronger password: at least 6 characters.")
+        } catch (e: FirebaseAuthUserCollisionException) {
+            SignInResult.Failed("An account with this email already exists. Sign in instead (or use Google if you made it that way).")
+        } catch (e: FirebaseAuthInvalidUserException) {
+            SignInResult.Failed("No account with this email. Sign up first.")
+        } catch (e: FirebaseAuthInvalidCredentialsException) {
+            SignInResult.Failed(
+                if (e.errorCode == "ERROR_INVALID_EMAIL") "That doesn't look like an email address."
+                else "Wrong email or password.",
+            )
+        } catch (e: FirebaseTooManyRequestsException) {
+            SignInResult.Failed("Too many attempts. Wait a few minutes and try again.")
+        } catch (e: FirebaseNetworkException) {
+            SignInResult.Failed("No internet connection.")
+        } catch (e: Exception) {
+            SignInResult.Failed(e.message ?: "Something went wrong.")
         }
     }
 
