@@ -1,6 +1,7 @@
 package com.ticket.booker3d.server
 
 import com.ticket.booker3d.api.Wire
+import com.ticket.booker3d.data.DemoData
 import com.ticket.booker3d.data.FakeBookingApi
 import com.ticket.booker3d.server.db.SqliteBookingStore
 import org.slf4j.LoggerFactory
@@ -43,6 +44,7 @@ fun main() {
     val dbPath = System.getenv("DB_PATH") ?: "data/bookings.db"
     val store = SqliteBookingStore(dbPath)
     LoggerFactory.getLogger("TicketBooker").info("Bookings database: ${File(dbPath).absolutePath}")
+    logSkippedVenues()
     Runtime.getRuntime().addShutdownHook(Thread { store.close() })
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
         val engine = FakeBookingApi(
@@ -55,6 +57,14 @@ fun main() {
         )
         module(engine, authenticator(), users = store)
     }.start(wait = true)
+}
+
+/** Venue files with mistakes are left out of the catalogue; say which, and why. */
+private fun logSkippedVenues() {
+    val log = LoggerFactory.getLogger("TicketBooker")
+    for (v in DemoData.skippedVenues) {
+        log.error("Venue \"${v.id}\" is NOT available, its file has mistakes (scripts/check-venues.sh):\n  ${v.errors.joinToString("\n  ")}")
+    }
 }
 
 /**

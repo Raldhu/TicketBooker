@@ -37,7 +37,7 @@
 
 📖 **New to the project?** Read the [Project Guide](docs/PROJECT_GUIDE.md): how everything works, every file explained, problems we solved, scaling, and Q&A.
 
-> **Development project only.** Login is fake, payments are a sandbox, anyone can use the gate scanner, and real stadium names (Wembley, FC Barcelona) are placeholders. See [Not production-ready yet](#not-production-ready-yet).
+> **Development project only.** Payments are a sandbox, and real stadium and team names (Wembley, Eden Gardens, Wankhede, FC Barcelona) are placeholders: their seats, rows and prices are estimates. See [Not production-ready yet](#not-production-ready-yet).
 
 ---
 
@@ -151,6 +151,8 @@ Example: `HOLD_TTL_SECONDS=20 SIMULATE_CROWD=false ./scripts/start-server.sh` ma
 | Event ID | Venue | Source |
 |---|---|---|
 | `ev-wembley` | Wembley Stadium (8 stands from OpenStreetMap + 8 generated corner stands) | Imported from OpenStreetMap, relation 12942436 |
+| `ev-eden-gardens` | Eden Gardens, cricket (48 blocks in two tiers) | Imported from OpenStreetMap, way 102784449 |
+| `ev-wankhede` | Wankhede Stadium, cricket (24 blocks in one tier) | Imported from OpenStreetMap, way 402022935 |
 | 3 demo events | Generated placeholder stadium | Built in code (`DemoData`) |
 
 ### Example `curl` session
@@ -174,7 +176,36 @@ Seat IDs look like `<standId>-R<row>-S<seat>`, e.g. `north-stand-lower-R7-S62`.
 ./scripts/import-osm-stadium.sh --at 51.556,-0.2796       # by coordinates
 ```
 
-Other options: `--id`, `--display-name`, `--max-rows`, `--out`, `--save-raw`, `--from-raw`, `--debug true`. The result goes to `shared/src/main/resources/venues/<id>.json` and is added to `index.json`. OpenStreetMap data is under the ODbL licence: keep the attribution the importer writes (the app shows it).
+Other options: `--id`, `--display-name`, `--max-rows`, `--out`, `--save-raw`, `--from-raw`, `--pitch`, `--force true`, `--debug true`. The result goes to `shared/src/main/resources/venues/<id>.json` and is added to `index.json`. OpenStreetMap data is under the ODbL licence: keep the attribution the importer writes (the app shows it).
+
+The importer stops, and writes nothing, when it can't tell which mapped field belongs to the stadium (it lists them; pick one with `--pitch way/<id>`) or when the ground isn't for football or cricket, which is all the 3D view can draw. `--force true` imports such a ground anyway, with a football pitch.
+
+### Cricket grounds
+
+The importer recognises cricket grounds by itself. In the venue file they have an oval `field` and a `ring` of curved stands placed by compass direction (0 = north, 90 = east, clockwise), instead of `stands`:
+
+```json
+"field": { "sport": "CRICKET", "eastWest": 144, "northSouth": 143, "pitchDegrees": 0 },
+"ring": [
+  { "id": "pavilion-lower", "name": "Pavilion · Lower", "tier": 0, "fromDegrees": 340, "toDegrees": 20,
+    "rows": 18, "startDepth": 5, "startHeight": 2.2, "price": 110, "blocks": 0 }
+]
+```
+
+- `eastWest` and `northSouth`: metres from boundary to boundary. `pitchDegrees`: direction of the 22-yard strip.
+- `startDepth`: metres from the boundary to the first row (at least 3). `startHeight`: height of the first row.
+- `blocks`: how many blocks to split the stand into, with stairs between; 0 chooses. They are named "Pavilion Block 1 · Lower" and so on.
+
+Map data has no stand names, rows or prices for most grounds, so the importer names stands by direction and estimates the rest. Correct them from the official seating plan **before** selling tickets: changing a stand's `id`, `rows` or `blocks` changes its seat IDs.
+
+### Checking venue files
+
+```bash
+./scripts/check-venues.sh            # every venue
+./scripts/check-venues.sh wembley    # one venue
+```
+
+Run it after importing or editing a venue. It explains every mistake (`Stand "East Stand": rows is missing`), changes nothing, and exits with 1 if there are any. The server applies the same rules when it starts: a venue with mistakes is left out and logged, and all the others keep working. Restart the server to load changes.
 
 ---
 
@@ -204,7 +235,7 @@ Versions: Kotlin 2.2.10, AGP 9.5.3, compileSdk 37, minSdk 24, Ktor 3.3.3, SceneV
 
 1. **Event list.** `EventListScreen` loads `GET /events`.
 2. **Loading an event.** `EventLoaderViewModel` fetches the event with its venue layout (`GET /events/{id}`) and the venue's 3D model (`GET /venues/{id}/model.glb`). The server generates the model from the layout with `StadiumModelBuilder`, so 3D stands always line up with the seat IDs used for booking.
-3. **Overview.** `VenueScreen` shows the stadium from above in SceneView. A 2D overlay (`StadiumOverlay`) draws stand outlines and prices. Tapping a stand shows free seats and price. Taps are matched to stands with the app's own camera math (`Camera.kt`), not Filament picking.
+3. **Overview.** `VenueScreen` shows the stadium from above in SceneView. A 2D overlay (`StadiumOverlay`) draws stand outlines and prices (where two labels with the same price would overlap, only one is drawn). Tapping a stand shows free seats and price. Taps are matched to stands with the app's own camera math (`Camera.kt`), not Filament picking.
 4. **Live seats.** `VenueViewModel` subscribes to `WS /events/{id}/seats/live`. The server pushes a map of seat → claim (HELD or BOOKED, and whether it's yours). Seats with no claim are free.
 5. **Stand view.** Tapping again zooms into the stand. `SeatModels` builds the seats with `SeatModelBuilder`, coloured by state (free, held, booked, yours, in your basket), in small blocks so a seat change rebuilds only its block (see *Seats and crowd* below).
    - **Sliding along the stand.** Long stands (Wembley's sides are about 100 m) don't fit on screen, so dragging sideways slides the camera along the stand, up to both ends; the seats follow the finger. Pinch zooms. Opening another stand starts from its middle.
@@ -258,16 +289,17 @@ The same class runs inside the server (with `SqliteBookingStore`) and inside the
 
 ### 3D rendering
 
-- **Models** are generated, not downloaded: `GlbWriter` writes glTF binary files. `StadiumModelBuilder` makes the stadium (stands, corners, roofs, pitch, masts, dugouts) and `SeatModelBuilder` makes the seats.
+- **Models** are generated, not downloaded: `GlbWriter` writes glTF binary files. `StadiumModelBuilder` makes the stadium (stands, corners, roofs, pitch, masts, dugouts; `CricketField` draws the field of a cricket ground) and `SeatModelBuilder` makes the seats.
 - **Seats and crowd.**
   - *Two levels of detail.* The stand you're browsing or sitting in (and the other tier of that side) gets detailed seats and people: bucket seats with armrests, and spectators with legs, arms, head and hair, some with a team scarf, leaning in or cheering (~150 triangles each, the same person per seat every time). Everything else, including the whole overview, stays simple boxes (~20 triangles), so the overview costs no more. Still stylised; photo-real people would need artist-made models.
   - *Blocks.* Each stand is split into blocks of up to 6 rows × 32 seats (about 190 seats), each its own small model (Wembley: 170 blocks). When a seat is held or booked only its block is rebuilt and reloaded, not the whole stand. Changes are checked every 0.3 s. One object per seat (20,000+) would cost more to draw than it saves.
   - *One draw call per block.* Colours are stored per vertex (`COLOR_0`) with one shared material, so a block draws in one go whatever its mix of shirts, skin and status colours.
 - **Corner stands** (`CornerStands`) fill each corner with a bookable stand per tier. Their rows get longer as they rise, following the neighbouring stands' ends, and a stair aisle with a handrail runs up each side to separate them from the side stands.
-- **Dugouts** sit on the main side (the long side whose lower tier costs most), between the touchline and the advertising boards, either side of halfway. Each has a tinted roof, glass ends, bench seats with substitutes (generic red and white kits, the same for every event) and staff, and a dashed technical area on the grass. The fourth official's desk is at halfway.
-- **Raised main stand.** So the dugouts don't block the front rows, every tier on the main side is lifted until a front-row spectator's eyes are 2.3 m above the dugout roofs (2.5 m higher at Wembley and the demo stadium). Other sides keep their height; corner stands next to the main side sit halfway between. Sizes and the clearance are in `Dugouts.kt`; raise `CLEARANCE` there to lift the stand further. This applies to imported stadiums too.
+- **Cricket grounds** have no corners or dugouts. `RingStands` splits their curved stands into straight blocks of up to 26 m or 25°, each turned to face the middle, with a stair aisle between neighbours. The curve is therefore made of short straight pieces.
+- **Dugouts** (football only) sit on the main side (the long side whose lower tier costs most), between the touchline and the advertising boards, either side of halfway. Each has a tinted roof, glass ends, bench seats with substitutes (generic red and white kits, the same for every event) and staff, and a dashed technical area on the grass. The fourth official's desk is at halfway.
+- **Raised main stand.** So the dugouts don't block the front rows, every tier on the main side is lifted until a front-row spectator's eyes are 2.3 m above the dugout roofs (2.5 m higher at Wembley and the demo stadium). Other sides keep their height; corner stands next to the main side sit halfway between. Sizes and the clearance are in `Dugouts.kt`; raise `CLEARANCE` there to lift the stand further. This applies to imported football stadiums too.
 - **SceneView** renders them on a `TextureSurface` with night lighting. Note: SceneView's `Scale(x = 1f)` means (1, 0, 0) and flattens a model; always pass `Scale(1f, 1f, 1f)`.
-- **Camera** (`Camera.kt`) holds orbit, stand and seat camera positions (the stand pose takes a `slide` offset along the stand, limited by `standSlideLimit`), moves between them smoothly (`CameraPose.blend` orbits around a gliding target, with no hop), fits the overview to each venue's size (`venueExtent`), and projects screen taps into the world (vertical FOV 55°, near plane 0.3).
+- **Camera** (`Camera.kt`) holds orbit, stand and seat camera positions (the stand pose takes a `slide` offset along the stand, limited by `standSlideLimit`), moves between them smoothly (`CameraPose.blend` orbits around a gliding target, with no hop), fits the overview to each venue's size (`BowlGeometry.extent`; cricket ovals start north-up), and projects screen taps into the world (vertical FOV 55°, near plane 0.3).
 
 ### Networking
 
@@ -330,36 +362,42 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `settings.gradle.kts` | Declares the modules `:app`, `:shared`, `:server` |
 | `gradle/libs.versions.toml` | All library versions in one place |
 | `app/build.gradle.kts` | Android build; works out the LAN IP for `BOOKING_BASE_URL`; `bookingBackend` switch |
-| `server/build.gradle.kts` | Server build; `installDist`; `importOsmStadium` task |
+| `server/build.gradle.kts` | Server build; `installDist`; `importOsmStadium` and `checkVenues` tasks |
 | `shared/build.gradle.kts` | Plain Kotlin library used by both |
 | `scripts/start-server.sh` | Builds and starts the server in the background, waits for `/health`, prints the LAN URL; `--install`, `--reset-db` |
 | `scripts/stop-server.sh` | Stops the server by its saved process ID (forces after 10 s) |
 | `scripts/import-osm-stadium.sh` | Runs the OpenStreetMap importer |
+| `scripts/check-venues.sh` | Checks the venue files and explains any mistakes |
 
 ### `:shared`: `shared/src/main/kotlin/com/ticket/booker3d/`
 
 | File | Purpose |
 |---|---|
-| `model/Models.kt` | Core types: `Event`, `Venue`, `Stand`, `Seat`, sides and tiers |
+| `model/Models.kt` | Core types: `Event`, `Venue`, `Field` (sport and size), `Stand`, `Seat`, sides and tiers |
 | `api/WireFormat.kt` | JSON types sent between app and server (DTOs, requests, responses, errors), the shared `Json` settings, the full endpoint list |
 | `data/BookingApi.kt` | The booking contract both sides implement: holds, baskets, payments, tickets. Also `Hold`, `HoldResult`, `Ticket`, `TicketSeat`, `SeatClaim`, and the `payWithTestCard` helper |
 | `data/FakeBookingApi.kt` | The booking engine: baskets, expiry timers, payments, bookings, live seat feeds, crowd simulation. `Tickets.describe` builds a ticket from seat IDs |
 | `data/BookingStore.kt` | Storage interface the engine writes through (`StoredState`); `NoBookingStore` keeps nothing |
-| `data/Dugouts.kt` | Dugout size and position, which side is the main side, and lifting that side's stands so front rows see over the dugouts (applied to every venue at load) |
-| `data/CornerStands.kt` | Generates a bookable corner stand per tier in each of the four corners, between the side and goal-end stands (added to every venue at load) |
+| `data/Dugouts.kt` | Dugout size and position, which side is the main side, and lifting that side's stands so front rows see over the dugouts (applied to every football venue at load) |
+| `data/CornerStands.kt` | Generates a bookable corner stand per tier in each of the four corners, between the side and goal-end stands (added to every football venue at load) |
 | `data/SeatFinder.kt` | "Find N together": best block of adjacent free seats |
 | `data/DemoData.kt` | Built-in demo events and stadium, plus imported venues loaded from resources |
+| `data/VenueCheck.kt` | The rules a venue file must follow, with a plain explanation for each mistake |
+| `data/VenueCatalogue.kt` | Loads the listed venue files, leaving out any with mistakes or IDs already in use |
+| `data/RingStands.kt` | Splits a cricket ground's curved stands into blocks that join up all the way round |
 | `data/VenueBuilder.kt` | Turns a compact venue description (stands, rows, seats per row) into full seats with IDs and 3D positions |
 | `tickets/TicketSigner.kt` | Signs and checks ticket codes (HMAC-SHA256, constant-time comparison), key helpers |
 | `payments/Payments.kt` | Payment sandbox: `PaymentIntent`, `PaymentStatus`, `PaymentResult`, the test cards and on-phone card checks (`TestCards.tokenize`, Luhn, brand), and `FakePaymentGateway` |
-| `geometry/Vec3.kt` | Small 3D vector type (X along pitch, Y up, Z across, metres) |
+| `geometry/Vec3.kt` | Small 3D vector type (X along a football pitch or east at a cricket ground, Y up, Z across or south, metres) |
 | `geometry/StadiumGeometry.kt` | Layout of the generated placeholder stadium |
-| `geometry/BowlGeometry.kt` | Derived shapes: corner sections, roofs, terrace steps |
+| `geometry/BowlGeometry.kt` | Derived shapes: corner sections, roofs, terrace steps, how far a venue reaches |
 | `model3d/GlbWriter.kt` | Minimal glTF 2.0 binary writer (nodes, meshes, materials, optional per-vertex colours) |
+| `model3d/CricketField.kt` | Draws the cricket field: oval, boundary, 30-yard circle, pitch and stumps, sight screens, boards |
 | `model3d/StadiumModelBuilder.kt` | Builds the venue's static 3D model from its layout |
 | `model3d/SeatModelBuilder.kt` | Builds a block of seats as a model, simple or detailed (bucket seats, seated people), coloured per vertex |
 | `resources/venues/index.json` | List of imported venues |
 | `resources/venues/wembley.json` | Wembley imported from OpenStreetMap: layout, event, source and licence |
+| `resources/venues/eden-gardens.json`, `wankhede.json` | Cricket grounds imported from OpenStreetMap |
 
 ### `:server`: `server/src/main/kotlin/com/ticket/booker3d/`
 
@@ -369,7 +407,8 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `server/BookingRoutes.kt` | All HTTP routes and the seat WebSocket; checks who owns a hold or payment; ticket cancel, transfer and gate routes; maps results to status codes; caches generated models with ETags |
 | `server/db/SqliteBookingStore.kt` | SQLite implementation of `BookingStore`: schema migrations, transactions, loading state at startup |
 | `osm/OsmImporter.kt` | Command-line importer: finds a stadium (name, ID or coordinates) via Nominatim, downloads its surroundings via Overpass (falls back to the main OSM API), writes a venue file |
-| `osm/StadiumAnalysis.kt` | Geometry: finds the pitch, fits a rectangle, measures how deep each side's stands are, plans stands, tiers and prices |
+| `venues/CheckVenues.kt` | The venue check command |
+| `osm/StadiumAnalysis.kt` | Geometry: picks the stadium's own field (or stops if unsure), fits a rectangle, measures how deep each side's stands are, plans stands, tiers and prices; for cricket, measures all the way round the oval (`planRing`) |
 | `resources/logback.xml` | Logging setup |
 
 ### `:app`: `app/src/main/java/com/ticket/booker3d/`
@@ -381,7 +420,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `data/RemoteBookingApi.kt` | `BookingApi` over HTTP and WebSocket; maps status codes to results; reconnects the seat feed |
 | `data/EventRepository.kt` | Loads events, venues and 3D models from the server (`Remote…`) or the built-in demo (`Local…`); saves models on the phone and re-downloads only when the ETag changes |
 | `data/TicketStore.kt` | Offline copy of tickets in `tickets.json` (atomic writes; replaced by the server's list when online) |
-| `ui/EventListScreen.kt` | Event list, "My tickets" button, server-unreachable hint |
+| `ui/EventListScreen.kt` | Event list with a football or cricket drawing on each card, "My tickets" button, server-unreachable hint |
 | `ui/EventsViewModels.kt` | Loading states for the event list and for opening one event (event + venue + model) |
 | `ui/VenueScreen.kt` | The 3D screen: top bar, hold timer banner, stand, seat, basket and booked cards, opens checkout |
 | `ui/VenueViewModel.kt` | All 3D-screen state: camera mode, seat statuses from the live feed, basket and timer, find-together, checkout steps |
@@ -404,7 +443,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 
 ## Tests
 
-`./gradlew test` runs 79 tests:
+`./gradlew test` runs 101 tests:
 
 | File | Covers |
 |---|---|
@@ -412,14 +451,16 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `shared/.../data/EventScheduleTest.kt` | Rolling dates, occurrence IDs, ticket expiry |
 | `app/.../ui/EventTimeTest.kt` | "Today · 21:00 IST" labels and countdowns |
 | `app/.../ui/EventSearchTest.kt` | Event search ignores case, accents and word order |
-| `shared/.../data/CornerStandsTest.kt` | Four corners per tier, inside the bowl, no seat overlaps |
+| `shared/.../data/CornerStandsTest.kt` | Four corners per tier in football venues, inside the bowl, no seat overlaps |
 | `shared/.../data/SeatFinderTest.kt` | Find-together picks |
 | `shared/.../model3d/GlbTest.kt` | Generated models are valid; imported venues load; a seat block is one draw call and detail costs more |
 | `shared/.../payments/PaymentsTest.kt` | Card checks, every test card's outcome, expired and changed baskets never charged, repeated payments |
 | `server/.../BookingRoutesTest.kt` | HTTP routes end to end, including payments, ownership checks, cancel, transfer, gate and model ETags |
 | `server/.../db/PersistenceTest.kt` | Bookings, holds, payments, cancellations, transfers and scans survive restarts; the database refuses double sales |
 | `shared/.../tickets/TicketLifecycleTest.kt` | Code signing (edits, other keys, old format rejected); admit once; cancel refunds and frees seats; transfer moves ownership and old codes become old copies |
-| `server/.../osm/StadiumAnalysisTest.kt` | Stadium analysis on synthetic shapes |
+| `server/.../osm/StadiumAnalysisTest.kt` | Stadium analysis on synthetic shapes; choosing the stadium's own field; telling football from cricket; measuring a cricket ground |
+| `shared/.../data/RingStandsTest.kt` | Cricket blocks stay in their arc, outside the boundary, and never overlap; mistakes are explained |
+| `shared/.../data/VenueCheckTest.kt` | Mistakes in venue files are explained, one bad venue doesn't stop the others, seats without a price can't be bought |
 | `app/.../ui/VenueViewModelTest.kt` | Screen logic: basket, find-together, checkout (decline, verify, bad card, expiry), server down |
 
 ---
@@ -430,7 +471,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 |---|---|---|
 | Login | Done: Google and email/password sign-in via Firebase, tokens checked on the server | Phone sign-in; roles in a database instead of `STAFF_EMAILS` |
 | Payments | Sandbox | A real provider (Stripe, Adyen…) via its app library and server confirmation |
-| Gate | Signed codes, but any user can scan | Only staff accounts may call `/gate/scan` |
+| Gate | Done: signed codes, and only accounts in `STAFF_EMAILS` can scan | Staff roles in a database |
 | Names and data | Real stadium and club names as placeholders | Licensing; keep OSM attribution (ODbL) |
 | Transport | HTTP in debug | HTTPS |
 
@@ -441,5 +482,5 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 The code is under the [MIT License](LICENSE), © 2026 Raldhu.
 
 Exceptions:
-- `shared/src/main/resources/venues/wembley.json` is derived from OpenStreetMap, © OpenStreetMap contributors, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Keep the attribution (the app shows it in the 3D view).
+- The venue files in `shared/src/main/resources/venues/` (`wembley.json`, `eden-gardens.json`, `wankhede.json`) are derived from OpenStreetMap, © OpenStreetMap contributors, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Keep the attribution (the app shows it in the 3D view).
 - Real club, competition and stadium names are placeholders for demonstration only and belong to their owners. The licence grants no rights to them.

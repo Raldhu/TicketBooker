@@ -8,6 +8,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import com.ticket.booker3d.geometry.BowlGeometry
 import com.ticket.booker3d.geometry.Vec3
 import com.ticket.booker3d.model.Venue
 import com.ticket.booker3d.model3d.StadiumModelBuilder
@@ -69,6 +70,9 @@ fun StadiumScene(
     val environmentLoader = rememberEnvironmentLoader(engine)
     val currentPose by rememberUpdatedState(pose)
 
+    // Bigger grounds are seen from further away: keep the haze and floodlights in proportion.
+    val size = remember(venue) { (BowlGeometry.extent(venue) / 79.5f).coerceAtLeast(1f) }
+
     val view = rememberView(engine) {
         createView(engine).apply {
             setShadowingEnabled(true)
@@ -77,8 +81,8 @@ fun StadiumScene(
             bloomOptions = bloomOptions.apply { enabled = true; strength = 0.12f; threshold = true }
             fogOptions = fogOptions.apply {
                 enabled = true
-                distance = 140f
-                density = 0.0025f
+                distance = 140f * size
+                density = 0.0025f / size
                 maximumOpacity = 0.85f
                 heightFalloff = 0.012f
                 color = Colors.toLinear(Colors.RgbType.SRGB, floatArrayOf(0.09f, 0.13f, 0.22f))
@@ -144,17 +148,17 @@ fun StadiumScene(
             },
         )
         // Four floodlight banks aimed at the pitch.
-        StadiumModelBuilder.mastBases.forEach { base ->
+        StadiumModelBuilder.mastBases(venue).forEach { base ->
             val top = base.copy(y = StadiumModelBuilder.MAST_HEIGHT)
             val aim = (Vec3.ZERO - top).normalized()
             LightNode(
                 type = LightManager.Type.SPOT,
-                intensity = FLOODLIGHT_CANDELA,
+                intensity = FLOODLIGHT_CANDELA * size * size,
                 direction = Direction(aim.x, aim.y, aim.z),
                 position = Position(top.x, top.y, top.z),
                 apply = {
                     color(1f, 0.96f, 0.86f)
-                    falloff(260f)
+                    falloff(260f * size)
                     spotLightCone(0.35f, 0.75f)
                 },
             )

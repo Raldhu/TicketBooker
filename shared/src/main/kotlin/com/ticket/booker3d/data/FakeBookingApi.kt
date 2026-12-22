@@ -44,6 +44,8 @@ class FakeBookingApi(
     private val store: BookingStore = NoBookingStore,
     /** Signs ticket codes. The server passes one with a key kept on disk, so codes survive restarts. */
     private val signer: TicketSigner = TicketSigner.random(),
+    /** Whether these seats have a price. Tests that sell made-up seats replace it. */
+    private val canSell: (eventId: String, seatIds: List<String>) -> Boolean = Tickets::canSell,
 ) : BookingApi {
 
     private val mutex = Mutex()
@@ -146,6 +148,8 @@ class FakeBookingApi(
         delay(latencyMillis)
         return mutex.withLock {
             val hold = holds[holdId]?.takeIf { clock() < it.expiresAtMillis } ?: return@withLock null
+            // Without its venue (say, its file broke since the last start) the seats have no price.
+            if (!canSell(hold.eventId, hold.seatIds)) return@withLock null
             // The server prices the basket; whatever the app shows is just a display.
             val amount = Tickets.describe("", hold.eventId, hold.seatIds, 0).totalPrice
             val payment = PaymentIntent(
@@ -216,7 +220,7 @@ class FakeBookingApi(
     /** Must be called with [mutex] held. Null if the hold is still there, unexpired and unchanged. */
     private fun problemWithHoldLocked(payment: PaymentIntent): PaymentResult? {
         val hold = holds[payment.holdId]
-        if (hold == null || clock() >= hold.expiresAtMillis) {
+        if (hold == null || clock() >= hold.expiresAtMillis || !canSell(hold.eventId, hold.seatIds)) {
             removeHoldLocked(payment.holdId)
             saveLocked(payment.copy(status = PaymentStatus.FAILED, failureMessage = "Your hold expired before payment. You weren't charged."))
             return PaymentResult.HoldExpired
@@ -445,6 +449,12 @@ class FakeBookingApi(
 
 /** Builds the self-contained [Ticket] for a booking from the catalogue. */
 object Tickets {
+    /** Whether the catalogue still has this event and all these seats, and so knows their prices. */
+    fun canSell(eventId: String, seatIds: List<String>): Boolean {
+        val known = DemoData.event(eventId)?.venue?.stands?.flatMapTo(HashSet()) { s -> s.seats.map { it.id } } ?: return false
+        return known.containsAll(seatIds)
+    }
+
     fun describe(ref: String, eventId: String, seatIds: List<String>, bookedAtMillis: Long): Ticket {
         val event = DemoData.event(eventId)
         val seats = event?.venue?.stands?.flatMap { s -> s.seats.map { it to s } }?.associateBy { it.first.id }.orEmpty()

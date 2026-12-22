@@ -25,6 +25,7 @@ class FakeBookingApiTest {
         latencyMillis = 100,
         simulateCrowd = false,
         initialClaims = { mapOf("TAKEN" to SeatClaim(SeatClaim.State.BOOKED, "other")) },
+        canSell = { _, _ -> true },
     )
 
     private suspend fun FakeBookingApi.hold(vararg seats: String, user: String = "alice") =

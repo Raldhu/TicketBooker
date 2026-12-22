@@ -49,7 +49,7 @@ class TicketLifecycleTest {
 
     private fun TestScope.api() = FakeBookingApi(
         scope = backgroundScope, clock = { testScheduler.currentTime }, latencyMillis = 0,
-        simulateCrowd = false, initialClaims = { emptyMap() },
+        simulateCrowd = false, initialClaims = { emptyMap() }, canSell = { _, _ -> true },
     )
 
     private suspend fun FakeBookingApi.buy(user: String = "alice"): Ticket {

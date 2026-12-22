@@ -10,6 +10,7 @@ import io.ktor.client.statement.HttpResponse
 import com.ticket.booker3d.api.EventDto
 import com.ticket.booker3d.api.VenueDto
 import com.ticket.booker3d.data.VenueBuilder
+import com.ticket.booker3d.model.Sport
 import com.ticket.booker3d.api.ErrorResponse
 import com.ticket.booker3d.api.HoldRequest
 import com.ticket.booker3d.data.Ticket
@@ -103,7 +104,7 @@ class BookingRoutesTest {
     fun catalogue_eventsAndVenueRebuildSameSeats() = test { client ->
         val events = client.get("/events").body<List<EventDto>>()
         assertEquals(DemoData.events.map { it.id }, events.map { it.id })
-        assertEquals(45, events.first().fromPrice)
+        assertEquals(45, events.first { it.venueId == "demo-stadium" }.fromPrice)
 
         val one = client.get("/events/${event.id}").body<EventDto>()
         val venueResponse = client.get("/venues/${one.venueId}")
@@ -121,6 +122,12 @@ class BookingRoutesTest {
         assertEquals(16, wembley.stands.size) // 8 from OpenStreetMap + 8 generated corners
         assertTrue(wembley.attribution!!.contains("OpenStreetMap"))
         assertTrue(events.any { it.venueId == "wembley" })
+
+        // Cricket grounds arrive already split into blocks, with the field the app should draw.
+        val eden = client.get("/venues/eden-gardens").body<VenueDto>()
+        assertEquals(Sport.CRICKET, eden.field.sport)
+        assertTrue(eden.ring.isEmpty() && eden.stands.size > 20)
+        assertEquals(DemoData.venue("eden-gardens")!!.stands.flatMap { it.seats }, VenueBuilder.build(eden).stands.flatMap { it.seats })
 
         val model = client.get("/venues/${one.venueId}/model.glb")
         assertEquals(HttpStatusCode.OK, model.status)

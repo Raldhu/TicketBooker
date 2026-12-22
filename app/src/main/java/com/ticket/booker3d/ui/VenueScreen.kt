@@ -112,7 +112,7 @@ fun VenueScreen(
     vm: VenueViewModel = viewModel(key = event.id, factory = VenueViewModel.factory(event)),
 ) {
     val venue = event.venue
-    val venueExtent = remember(venue) { CameraRig.venueExtent(venue) }
+    val venueExtent = remember(venue) { BowlGeometry.extent(venue) }
     val standsById = remember(venue) { venue.stands.associateBy { it.id } }
     val seatsById = remember(venue) { venue.stands.flatMap { it.seats }.associateBy { it.id } }
 
@@ -141,7 +141,7 @@ fun VenueScreen(
     // ---- Camera ----
     val aspect = if (canvasSize.height > 0) canvasSize.width / canvasSize.height.toFloat() else 0.5f
     val targetPose = when (mode) {
-        ViewMode.Overview -> CameraRig.overview(aspect, orbitYaw, zoom, venueExtent)
+        ViewMode.Overview -> CameraRig.overview(aspect, orbitYaw, zoom, venueExtent, venue.field.sport)
         is ViewMode.StandFocus -> CameraRig.stand(standsById.getValue(mode.standId), aspect, orbitYaw, zoom, standSlide)
         is ViewMode.SeatView -> CameraRig.seat(seatsById.getValue(mode.seatId), lookYaw, lookPitch)
     }

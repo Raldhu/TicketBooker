@@ -4,6 +4,7 @@ import com.ticket.booker3d.data.Hold
 import com.ticket.booker3d.data.Ticket
 import com.ticket.booker3d.payments.PaymentIntent
 import com.ticket.booker3d.data.SeatClaim
+import com.ticket.booker3d.model.Field
 import com.ticket.booker3d.model.Side
 import com.ticket.booker3d.model.StandFrame
 import kotlinx.serialization.SerialName
@@ -67,7 +68,38 @@ data class EventDto(
  * A real venue would ship a seat-map file exported from its 3D model instead.
  */
 @Serializable
-data class VenueDto(val id: String, val name: String, val stands: List<StandDto>, val attribution: String? = null)
+data class VenueDto(
+    val id: String,
+    val name: String,
+    /** Stands along the sides of a football pitch, and any with a position of their own. */
+    val stands: List<StandDto> = emptyList(),
+    val attribution: String? = null,
+    val field: Field = Field(),
+    /** Only in venue files: the curved stands of a cricket ground. The server turns them into [stands]. */
+    val ring: List<RingStandDto> = emptyList(),
+)
+
+/**
+ * A curved stand of a cricket ground, as written in a venue file. It runs clockwise from
+ * [fromDegrees] to [toDegrees] (0 = north, 90 = east) and is split into blocks with stairs between.
+ */
+@Serializable
+data class RingStandDto(
+    val id: String,
+    val name: String,
+    /** 0 = lower tier, 1 = upper tier. */
+    val tier: Int = 0,
+    val fromDegrees: Float,
+    val toDegrees: Float,
+    val rows: Int,
+    /** Metres from the boundary to the first row. */
+    val startDepth: Float,
+    /** Metres from the ground to the first row. */
+    val startHeight: Float,
+    val price: Int,
+    /** How many blocks to split it into; 0 picks a sensible number. */
+    val blocks: Int = 0,
+)
 
 /**
  * A venue imported from outside data (scripts/import-osm-stadium.sh), stored as

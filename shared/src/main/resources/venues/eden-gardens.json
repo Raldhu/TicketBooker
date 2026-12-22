@@ -1,0 +1,233 @@
+{
+    "venue": {
+        "id": "eden-gardens",
+        "name": "Eden Gardens",
+        "stands": [],
+        "attribution": "Venue shape © OpenStreetMap contributors (ODbL)",
+        "field": {
+            "sport": "CRICKET",
+            "eastWest": 143.78362,
+            "northSouth": 143.48093,
+            "pitchDegrees": 0.0
+        },
+        "ring": [
+            {
+                "id": "north-east-stand-lower",
+                "name": "North-East Stand · Lower",
+                "tier": 0,
+                "fromDegrees": 22.5,
+                "toDegrees": 67.5,
+                "rows": 19,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "north-east-stand-upper",
+                "name": "North-East Stand · Upper",
+                "tier": 1,
+                "fromDegrees": 22.5,
+                "toDegrees": 67.5,
+                "rows": 20,
+                "startDepth": 23.65,
+                "startHeight": 14.25,
+                "price": 55,
+                "blocks": 0
+            },
+            {
+                "id": "east-stand-lower",
+                "name": "East Stand · Lower",
+                "tier": 0,
+                "fromDegrees": 67.5,
+                "toDegrees": 112.5,
+                "rows": 20,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "east-stand-upper",
+                "name": "East Stand · Upper",
+                "tier": 1,
+                "fromDegrees": 67.5,
+                "toDegrees": 112.5,
+                "rows": 20,
+                "startDepth": 24.5,
+                "startHeight": 14.7,
+                "price": 55,
+                "blocks": 0
+            },
+            {
+                "id": "south-east-stand-lower",
+                "name": "South-East Stand · Lower",
+                "tier": 0,
+                "fromDegrees": 112.5,
+                "toDegrees": 157.5,
+                "rows": 19,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "south-east-stand-upper",
+                "name": "South-East Stand · Upper",
+                "tier": 1,
+                "fromDegrees": 112.5,
+                "toDegrees": 157.5,
+                "rows": 20,
+                "startDepth": 23.65,
+                "startHeight": 14.25,
+                "price": 55,
+                "blocks": 0
+            },
+            {
+                "id": "south-stand-lower",
+                "name": "South Stand · Lower",
+                "tier": 0,
+                "fromDegrees": 157.5,
+                "toDegrees": 202.5,
+                "rows": 18,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 110,
+                "blocks": 0
+            },
+            {
+                "id": "south-stand-upper",
+                "name": "South Stand · Upper",
+                "tier": 1,
+                "fromDegrees": 157.5,
+                "toDegrees": 202.5,
+                "rows": 20,
+                "startDepth": 22.8,
+                "startHeight": 13.799999,
+                "price": 75,
+                "blocks": 0
+            },
+            {
+                "id": "south-west-stand-lower",
+                "name": "South-West Stand · Lower",
+                "tier": 0,
+                "fromDegrees": 202.5,
+                "toDegrees": 247.5,
+                "rows": 18,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "south-west-stand-upper",
+                "name": "South-West Stand · Upper",
+                "tier": 1,
+                "fromDegrees": 202.5,
+                "toDegrees": 247.5,
+                "rows": 20,
+                "startDepth": 22.8,
+                "startHeight": 13.799999,
+                "price": 55,
+                "blocks": 0
+            },
+            {
+                "id": "west-stand-lower",
+                "name": "West Stand · Lower",
+                "tier": 0,
+                "fromDegrees": 247.5,
+                "toDegrees": 292.5,
+                "rows": 19,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "west-stand-upper",
+                "name": "West Stand · Upper",
+                "tier": 1,
+                "fromDegrees": 247.5,
+                "toDegrees": 292.5,
+                "rows": 20,
+                "startDepth": 23.65,
+                "startHeight": 14.25,
+                "price": 55,
+                "blocks": 0
+            },
+            {
+                "id": "north-west-stand-lower",
+                "name": "North-West Stand · Lower",
+                "tier": 0,
+                "fromDegrees": 292.5,
+                "toDegrees": 337.5,
+                "rows": 20,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "north-west-stand-upper",
+                "name": "North-West Stand · Upper",
+                "tier": 1,
+                "fromDegrees": 292.5,
+                "toDegrees": 337.5,
+                "rows": 20,
+                "startDepth": 24.5,
+                "startHeight": 14.7,
+                "price": 55,
+                "blocks": 0
+            },
+            {
+                "id": "north-stand-lower",
+                "name": "North Stand · Lower",
+                "tier": 0,
+                "fromDegrees": 337.5,
+                "toDegrees": 22.5,
+                "rows": 19,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 110,
+                "blocks": 0
+            },
+            {
+                "id": "north-stand-upper",
+                "name": "North Stand · Upper",
+                "tier": 1,
+                "fromDegrees": 337.5,
+                "toDegrees": 22.5,
+                "rows": 20,
+                "startDepth": 23.65,
+                "startHeight": 14.25,
+                "price": 75,
+                "blocks": 0
+            }
+        ]
+    },
+    "events": [
+        {
+            "id": "ev-eden-gardens",
+            "title": "Eden Gardens Showcase",
+            "subtitle": "Exhibition match",
+            "dateLabel": "Sat, 12 Jun · 20:00",
+            "category": "Cricket",
+            "homeTeam": "Home XI",
+            "awayTeam": "Away XI",
+            "everyDays": 2,
+            "time": "19:30"
+        }
+    ],
+    "source": {
+        "url": "https://www.openstreetmap.org/way/102784449",
+        "license": "ODbL 1.0 (https://www.openstreetmap.org/copyright)",
+        "fetchedAt": "2026-12-22T12:13:04.965522234Z",
+        "realCapacity": null,
+        "modelledSeats": 25169,
+        "notes": [
+            "Cricket field measured at 144 m (east-west) x 143 m (north-south).",
+            "Stand depth from the stadium building's inner and outer edges; stands named by direction.",
+            "Rows capped at 20 per tier to keep the 3D view fast."
+        ]
+    }
+}

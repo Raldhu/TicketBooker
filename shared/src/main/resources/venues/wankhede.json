@@ -1,0 +1,137 @@
+{
+    "venue": {
+        "id": "wankhede",
+        "name": "Wankhede Stadium",
+        "stands": [],
+        "attribution": "Venue shape © OpenStreetMap contributors (ODbL)",
+        "field": {
+            "sport": "CRICKET",
+            "eastWest": 141.43079,
+            "northSouth": 140.43002,
+            "pitchDegrees": 0.0
+        },
+        "ring": [
+            {
+                "id": "north-east-stand",
+                "name": "North-East Stand",
+                "tier": 0,
+                "fromDegrees": 22.5,
+                "toDegrees": 67.5,
+                "rows": 20,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "east-stand",
+                "name": "East Stand",
+                "tier": 0,
+                "fromDegrees": 67.5,
+                "toDegrees": 112.5,
+                "rows": 11,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "south-east-stand",
+                "name": "South-East Stand",
+                "tier": 0,
+                "fromDegrees": 112.5,
+                "toDegrees": 157.5,
+                "rows": 20,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "south-stand",
+                "name": "South Stand",
+                "tier": 0,
+                "fromDegrees": 157.5,
+                "toDegrees": 202.5,
+                "rows": 20,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 110,
+                "blocks": 0
+            },
+            {
+                "id": "south-west-stand",
+                "name": "South-West Stand",
+                "tier": 0,
+                "fromDegrees": 202.5,
+                "toDegrees": 247.5,
+                "rows": 20,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "west-stand",
+                "name": "West Stand",
+                "tier": 0,
+                "fromDegrees": 247.5,
+                "toDegrees": 292.5,
+                "rows": 9,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "north-west-stand",
+                "name": "North-West Stand",
+                "tier": 0,
+                "fromDegrees": 292.5,
+                "toDegrees": 337.5,
+                "rows": 20,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 80,
+                "blocks": 0
+            },
+            {
+                "id": "north-stand",
+                "name": "North Stand",
+                "tier": 0,
+                "fromDegrees": 337.5,
+                "toDegrees": 22.5,
+                "rows": 20,
+                "startDepth": 5.0,
+                "startHeight": 2.2,
+                "price": 110,
+                "blocks": 0
+            }
+        ]
+    },
+    "events": [
+        {
+            "id": "ev-wankhede",
+            "title": "Wankhede Stadium Showcase",
+            "subtitle": "Exhibition match",
+            "dateLabel": "Sat, 12 Jun · 20:00",
+            "category": "Cricket",
+            "homeTeam": "Home XI",
+            "awayTeam": "Away XI",
+            "everyDays": 3,
+            "time": "19:30"
+        }
+    ],
+    "source": {
+        "url": "https://www.openstreetmap.org/way/402022935",
+        "license": "ODbL 1.0 (https://www.openstreetmap.org/copyright)",
+        "fetchedAt": "2026-12-22T12:13:06.949510291Z",
+        "realCapacity": null,
+        "modelledSeats": 9739,
+        "notes": [
+            "Cricket field measured at 141 m (east-west) x 140 m (north-south).",
+            "Stand depth from the stadium building's inner and outer edges; stands named by direction.",
+            "Rows capped at 20 per tier to keep the 3D view fast."
+        ]
+    }
+}

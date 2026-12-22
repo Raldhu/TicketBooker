@@ -3,8 +3,11 @@ package com.ticket.booker3d.geometry
 import com.ticket.booker3d.geometry.StadiumGeometry.ROW_DEPTH
 import com.ticket.booker3d.geometry.StadiumGeometry.ROW_RISE
 import com.ticket.booker3d.model.Side
+import com.ticket.booker3d.model.Sport
 import com.ticket.booker3d.model.Stand
 import com.ticket.booker3d.model.Venue
+import com.ticket.booker3d.data.CornerStands
+import kotlin.math.hypot
 
 /** Derived structure around the stands: corner sections that close the bowl, roofs and terrace steps. */
 object BowlGeometry {
@@ -13,6 +16,19 @@ object BowlGeometry {
     const val SEAT_ABOVE_TREAD = 0.45f
     /** How far the facade rises above the top row of an upper tier, up to the roof. */
     const val FACADE_ABOVE_TOP = 5.2f
+
+    /** Cosine of about 8 degrees: tiers above each other face the same way, neighbouring blocks don't. */
+    private const val SAME_DIRECTION = 0.99f
+
+    /** How far the bowl reaches from the centre: pitch half-size plus the deepest stand behind it. */
+    fun extent(venue: Venue): Float = venue.stands.maxOfOrNull { s ->
+        when {
+            isLong(s.side) -> StadiumGeometry.HALF_WIDTH + backDepth(s)
+            isEnd(s.side) -> StadiumGeometry.HALF_LENGTH + backDepth(s)
+            venue.field.sport == Sport.CRICKET -> StadiumGeometry.frame(s).let { hypot(it.ox, it.oz) } + backDepth(s)
+            else -> 0f // corners sit inside the bowl the sides already span
+        }
+    } ?: StadiumGeometry.HALF_LENGTH
 
     class Corner(
         val tier: Int,
@@ -34,7 +50,7 @@ object BowlGeometry {
         if (a.side != b.side) return false
         if (a.side != Side.CORNER) return true
         val fa = StadiumGeometry.frame(a); val fb = StadiumGeometry.frame(b)
-        return fa.ux * fb.ux + fa.uz * fb.uz > 0.9f
+        return fa.ux * fb.ux + fa.uz * fb.uz > SAME_DIRECTION
     }
 
     /** Height of the terrace step under row [row]. */
@@ -48,12 +64,21 @@ object BowlGeometry {
     fun local(stand: Stand): (Float, Float, Float) -> Vec3 = { x, y, z -> StadiumGeometry.point(StadiumGeometry.frame(stand), x, z, y) }
 
     /** Cantilevered roof from the top of an upper stand, reaching most of the way to the front row. */
-    fun roofQuad(stand: Stand): List<Vec3> {
+    fun roofQuad(stand: Stand, ring: Boolean = false): List<Vec3> {
         val p = local(stand)
         val backZ = backDepth(stand)
         val backY = topTread(stand) + FACADE_ABOVE_TOP
         val frontZ = backZ - (stand.startDepth + stand.rows * ROW_DEPTH) * 0.8f
         val frontY = backY + 3f
+        if (ring) {
+            // Blocks in a ring narrow towards the middle; reach over the stairs so the roofs join up.
+            val backRow = stand.rows - 0.5f
+            val frontRow = backRow - (backZ - frontZ) / ROW_DEPTH
+            fun edges(row: Float) = StadiumGeometry.rowMin(stand, row) - CornerStands.AISLE to StadiumGeometry.rowMax(stand, row) + CornerStands.AISLE
+            val (b0, b1) = edges(backRow)
+            val (f0, f1) = edges(frontRow)
+            return listOf(p(b0, backY, backZ), p(b1, backY, backZ), p(f1, frontY, frontZ), p(f0, frontY, frontZ))
+        }
         return listOf(
             p(StadiumGeometry.rowMin(stand, stand.rows - 1f), backY, backZ), p(StadiumGeometry.rowMax(stand, stand.rows - 1f), backY, backZ),
             p(StadiumGeometry.rowMax(stand, stand.rows - 1f), frontY, frontZ), p(StadiumGeometry.rowMin(stand, stand.rows - 1f), frontY, frontZ),
@@ -75,7 +100,7 @@ object BowlGeometry {
     fun roofs(venue: Venue): List<Roof> {
         val out = ArrayList<Roof>()
         val uppers = venue.stands.filter { it.tier == 1 }
-        uppers.forEach { out += Roof(roofQuad(it), it) }
+        uppers.forEach { out += Roof(roofQuad(it, ring = venue.field.sport == Sport.CRICKET), it) }
         for (a in uppers.filter { isLong(it.side) }) for (b in uppers.filter { isEnd(it.side) }) {
             nearestEnds(a, b) ?: continue
             val ra = roofQuad(a); val rb = roofQuad(b)

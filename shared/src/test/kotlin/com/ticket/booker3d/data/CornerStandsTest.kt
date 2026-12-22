@@ -2,6 +2,7 @@ package com.ticket.booker3d.data
 
 import com.ticket.booker3d.geometry.StadiumGeometry
 import com.ticket.booker3d.model.Side
+import com.ticket.booker3d.model.Sport
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -10,8 +11,8 @@ import org.junit.Test
 class CornerStandsTest {
 
     @Test
-    fun everyVenueGetsFourCornersPerTier_insideTheBowl_withoutOverlappingSeats() {
-        for (venue in DemoData.venues) {
+    fun everyFootballVenueGetsFourCornersPerTier_insideTheBowl_withoutOverlappingSeats() {
+        for (venue in DemoData.venues.filter { it.field.sport == Sport.FOOTBALL }) {
             val corners = venue.stands.filter { it.side == Side.CORNER }
             val tiers = venue.stands.filter { it.side != Side.CORNER }.map { it.tier }.distinct()
             println("${venue.name}: " + corners.joinToString { "${it.name} ${it.rows}x${it.seatsPerRow} €${it.price}" })

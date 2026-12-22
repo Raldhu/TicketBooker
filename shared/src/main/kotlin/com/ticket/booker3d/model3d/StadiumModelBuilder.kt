@@ -9,7 +9,9 @@ import com.ticket.booker3d.geometry.StadiumGeometry
 import com.ticket.booker3d.geometry.StadiumGeometry.HALF_LENGTH
 import com.ticket.booker3d.geometry.StadiumGeometry.HALF_WIDTH
 import com.ticket.booker3d.geometry.Vec3
+import com.ticket.booker3d.model.Field
 import com.ticket.booker3d.model.Side
+import com.ticket.booker3d.model.Sport
 import com.ticket.booker3d.model.Stand
 import com.ticket.booker3d.model.Venue
 import kotlin.math.PI
@@ -25,12 +27,18 @@ import kotlin.math.sin
  */
 object StadiumModelBuilder {
 
-    // Positions of the four floodlight masts; the app adds spot lights at the same places.
-    val mastBases = listOf(
+    private val footballMasts = listOf(
         Vec3(HALF_LENGTH + 34f, 0f, HALF_WIDTH + 30f), Vec3(-HALF_LENGTH - 34f, 0f, HALF_WIDTH + 30f),
         Vec3(HALF_LENGTH + 34f, 0f, -HALF_WIDTH - 30f), Vec3(-HALF_LENGTH - 34f, 0f, -HALF_WIDTH - 30f),
     )
     const val MAST_HEIGHT = 62f
+
+    /** Positions of the four floodlight masts; the app adds spot lights at the same places. */
+    fun mastBases(venue: Venue): List<Vec3> = when (venue.field.sport) {
+        Sport.FOOTBALL -> footballMasts
+        // Between the ends of the pitch and square of it, clear of the stands and their pylons.
+        Sport.CRICKET -> (BowlGeometry.extent(venue) + 14f).let { r -> listOf(45f, 135f, 225f, 315f).map { Field.direction(it) * r } }
+    }
 
     private object M {
         val ground = Material("ground", 0x1B2230, roughness = 0.95f)
@@ -66,21 +74,27 @@ object StadiumModelBuilder {
 
     fun build(venue: Venue): ByteArray {
         val m = ModelBuilder()
-        ground(m)
-        pitch(m)
-        goals(m)
-        boards(m)
-        dugouts(m, venue)
+        // An oval's grass is one big layer; keep the ground well below so the two don't flicker.
+        ground(m, if (venue.field.sport == Sport.CRICKET) -0.15f else -0.02f)
+        when (venue.field.sport) {
+            Sport.FOOTBALL -> {
+                pitch(m)
+                goals(m)
+                boards(m)
+                dugouts(m, venue)
+            }
+            Sport.CRICKET -> CricketField.build(m, venue.field, apronDepth = venue.stands.minOfOrNull { it.startDepth } ?: 5f, M.boards)
+        }
         venue.stands.forEach { stand(m, venue, it) }
         corners(m, venue)
         roofs(m, venue)
-        masts(m)
+        masts(m, venue)
         return m.toGlb()
     }
 
-    private fun ground(m: ModelBuilder) {
+    private fun ground(m: ModelBuilder, y: Float) {
         val g = 420f
-        m.geo("ground", M.ground).quad(Vec3(-g, -0.02f, -g), Vec3(g, -0.02f, -g), Vec3(g, -0.02f, g), Vec3(-g, -0.02f, g), Vec3.UP)
+        flat(m.geo("ground", M.ground), -g, -g, g, g, y)
     }
 
     private fun flat(geo: Geometry, x0: Float, z0: Float, x1: Float, z1: Float, y: Float) =
@@ -396,7 +410,9 @@ object StadiumModelBuilder {
             steel.beam(b0, b1, 0.6f)
             val stand = roof.stand ?: continue
             val outward = StadiumGeometry.outward(stand)
-            val pylons = 5
+            // A ring has many narrow blocks, so each needs fewer supports.
+            val ring = venue.field.sport == Sport.CRICKET
+            val pylons = if (ring) 1 else 5
             for (k in 0 until pylons) {
                 val t = (k + 0.5f) / pylons
                 val back = b0.lerp(b1, t)
@@ -409,15 +425,16 @@ object StadiumModelBuilder {
                 steel.beam(topP, back, 0.18f)
             }
             // Rafters across the membrane.
-            for (k in 0..10) {
-                val t = k / 10f
+            val rafters = if (ring) 4 else 10
+            for (k in 0..rafters) {
+                val t = k / rafters.toFloat()
                 steel.beam(b0.lerp(b1, t), f0.lerp(f1, t), 0.25f)
             }
         }
     }
 
-    private fun masts(m: ModelBuilder) {
-        for (base in mastBases) {
+    private fun masts(m: ModelBuilder, venue: Venue) {
+        for (base in mastBases(venue)) {
             val top = base + Vec3(0f, MAST_HEIGHT, 0f)
             m.geo("masts", M.steel).beam(base, top, 1.4f)
             val toPitch = Vec3(-base.x, 0f, -base.z).normalized()

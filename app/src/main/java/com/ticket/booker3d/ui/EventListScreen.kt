@@ -182,7 +182,7 @@ private fun EventCard(event: EventDto, index: Int, now: Long, onClick: () -> Uni
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
             .clickable(onClick = onClick),
     ) {
-        StadiumArt(Modifier.align(Alignment.CenterEnd).size(190.dp).padding(end = 4.dp))
+        StadiumArt(Modifier.align(Alignment.CenterEnd).size(190.dp).padding(end = 4.dp), cricket = event.category.equals("Cricket", ignoreCase = true))
         // Darken the bottom so the details stay readable over the art.
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
         Column(Modifier.fillMaxSize().padding(20.dp)) {
@@ -235,16 +235,32 @@ private fun posterPalette(event: EventDto, index: Int): List<Color> {
         listOf(Color(0xFF3B0A1E), Color(0xFFB91C1C), Color(0xFF1E3A8A)),
     )
     val other = listOf(listOf(Color(0xFF3B0764), Color(0xFFDB2777), Color(0xFFF59E0B)))
-    val set = if (event.category.equals("Football", ignoreCase = true)) football else other
+    val cricket = listOf(
+        listOf(Color(0xFF052E16), Color(0xFF15803D), Color(0xFFCA8A04)),
+        listOf(Color(0xFF082F49), Color(0xFF0369A1), Color(0xFF15803D)),
+    )
+    val set = when (event.category.lowercase()) {
+        "football" -> football
+        "cricket" -> cricket
+        else -> other
+    }
     return set[index % set.size]
 }
 
-/** Stylised stadium seen from above: bowl rings, pitch, centre circle. */
+/** Stylised stadium seen from above: bowl rings, pitch, centre circle; or an oval with its strip. */
 @Composable
-private fun StadiumArt(modifier: Modifier) {
+private fun StadiumArt(modifier: Modifier, cricket: Boolean) {
     Canvas(modifier.alpha(0.35f)) {
         val c = Offset(size.width / 2, size.height / 2)
         val ring = Stroke(width = 10f)
+        if (cricket) {
+            val r = size.minDimension / 2f
+            for (i in 0..2) drawCircle(Color.White.copy(alpha = 0.5f - i * 0.12f), r - 20f - i * 18f, c, style = ring)
+            drawCircle(Color.White, r * 0.52f, c, style = Stroke(3f))
+            drawCircle(Color.White.copy(alpha = 0.6f), r * 0.26f, c, style = Stroke(2f))
+            drawRect(Color.White, topLeft = Offset(c.x - r * 0.03f, c.y - r * 0.12f), size = Size(r * 0.06f, r * 0.24f))
+            return@Canvas
+        }
         for (i in 0..2) {
             val inset = i * 18f
             drawRoundRect(

@@ -2,6 +2,7 @@ package com.ticket.booker3d.render
 
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,7 +83,10 @@ fun DrawScope.drawOverlay(cam: Camera, venue: Venue, options: OverlayOptions, te
 }
 
 private fun DrawScope.drawPriceLabels(cam: Camera, venue: Venue, highlightId: String?, tm: TextMeasurer) {
-    for (stand in venue.stands) {
+    // A ring of blocks has more labels than fit. Where two would overlap and say the same price, one
+    // is enough. The highlighted stand goes first, so its own label always shows.
+    val drawn = ArrayList<Pair<Rect, Int>>()
+    for (stand in venue.stands.sortedByDescending { it.id == highlightId }) {
         val o = cam.project(StadiumGeometry.center(stand) + Vec3(0f, 1.5f, 0f)) ?: continue
         val hl = stand.id == highlightId
         val layout = tm.measure(
@@ -91,6 +95,9 @@ private fun DrawScope.drawPriceLabels(cam: Camera, venue: Venue, highlightId: St
         )
         val pad = Offset(16f, 7f)
         val topLeft = o - Offset(layout.size.width / 2f, layout.size.height / 2f)
+        val box = Rect(topLeft - pad, Size(layout.size.width + pad.x * 2, layout.size.height + pad.y * 2))
+        if (drawn.any { (other, price) -> price == stand.price && other.overlaps(box) }) continue
+        drawn += box to stand.price
         drawRoundRect(
             color = if (hl) Color(0xFFFFC94D) else Color(0xE6070B14),
             topLeft = topLeft - pad,

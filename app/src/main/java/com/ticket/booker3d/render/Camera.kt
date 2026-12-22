@@ -4,9 +4,8 @@ import androidx.compose.ui.geometry.Offset
 import com.ticket.booker3d.geometry.StadiumGeometry
 import com.ticket.booker3d.geometry.Vec3
 import com.ticket.booker3d.model.Seat
-import com.ticket.booker3d.geometry.BowlGeometry
+import com.ticket.booker3d.model.Sport
 import com.ticket.booker3d.model.Stand
-import com.ticket.booker3d.model.Venue
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -81,21 +80,13 @@ object CameraRig {
     private fun fitDistance(halfExtent: Float, aspect: Float): Float =
         halfExtent / min(TAN_HALF_V, TAN_HALF_V * aspect)
 
-    /** How far the bowl reaches from the centre: pitch half-size plus the deepest stand behind it. */
-    fun venueExtent(venue: Venue): Float = venue.stands.maxOfOrNull { s ->
-        when {
-            BowlGeometry.isLong(s.side) -> StadiumGeometry.HALF_WIDTH + BowlGeometry.backDepth(s)
-            BowlGeometry.isEnd(s.side) -> StadiumGeometry.HALF_LENGTH + BowlGeometry.backDepth(s)
-            else -> 0f // corners sit inside the bowl the sides already span
-        }
-    } ?: StadiumGeometry.HALF_LENGTH
-
     /** Fit tuned on the demo stadium (extent 79.5 m -> 74), scaled for bigger or smaller bowls. */
-    fun overview(aspect: Float, yaw: Float, zoom: Float, extent: Float = 79.5f): CameraPose {
-        val dist = fitDistance(74f * extent / 79.5f, aspect) / zoom
+    fun overview(aspect: Float, yaw: Float, zoom: Float, extent: Float = 79.5f, sport: Sport = Sport.FOOTBALL): CameraPose {
+        // A football ground is narrower than it's long, and its narrow side goes across the screen; an oval isn't.
+        val dist = fitDistance(if (sport == Sport.FOOTBALL) 74f * extent / 79.5f else extent * 1.1f, aspect) / zoom
         val elev = Math.toRadians(64.0).toFloat()
-        // In portrait, turn the pitch so its long axis runs up the screen.
-        val y = (if (aspect < 1f) PI.toFloat() / 2f else 0f) + yaw
+        // In portrait, turn a football pitch so its long axis runs up the screen. Ovals stay north up.
+        val y = (if (aspect < 1f && sport == Sport.FOOTBALL) PI.toFloat() / 2f else 0f) + yaw
         val eye = Vec3(cos(elev) * sin(y) * dist, sin(elev) * dist, cos(elev) * cos(y) * dist)
         return CameraPose(eye, Vec3.ZERO)
     }

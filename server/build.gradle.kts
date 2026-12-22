@@ -47,4 +47,26 @@ tasks.register<JavaExec>("importOsmStadium") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("com.ticket.booker3d.osm.OsmImporterKt")
     workingDir = rootDir
+    exitCodeForScripts()
+}
+
+// Checks the venue files: ./scripts/check-venues.sh
+tasks.register<JavaExec>("checkVenues") {
+    group = "verification"
+    description = "Checks the venue files in shared/src/main/resources/venues and explains any mistakes."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.ticket.booker3d.venues.CheckVenuesKt")
+    workingDir = rootDir
+    exitCodeForScripts()
+}
+
+/**
+ * With -PexitCodeFile=true the program's exit code goes to build/tmp/<task>.exit instead of failing
+ * the build, so our scripts can show just the program's own message, without Gradle's error report.
+ */
+fun JavaExec.exitCodeForScripts() {
+    if (!providers.gradleProperty("exitCodeFile").isPresent) return
+    val file = layout.buildDirectory.file("tmp/$name.exit")
+    isIgnoreExitValue = true
+    doLast { file.get().asFile.apply { parentFile.mkdirs() }.writeText((this as JavaExec).executionResult.get().exitValue.toString()) }
 }

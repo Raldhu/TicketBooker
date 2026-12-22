@@ -7,7 +7,6 @@ import com.ticket.booker3d.model.Event
 import com.ticket.booker3d.api.StandDto
 import com.ticket.booker3d.api.VenueDto
 import com.ticket.booker3d.api.VenueFile
-import com.ticket.booker3d.api.Wire
 import com.ticket.booker3d.model.Side
 import com.ticket.booker3d.model.Venue
 import java.time.LocalTime
@@ -55,15 +54,24 @@ object DemoData {
 
     val demoVenue: Venue by lazy { VenueBuilder.build(demoVenueDto) }
 
-    /** Venues imported from outside data, bundled as resources (see [VenueFile]). */
-    private val importedFiles: List<VenueFile> by lazy {
-        fun read(path: String): String? =
-            DemoData::class.java.getResourceAsStream(path)?.use { it.readBytes().decodeToString() }
-        val ids = read("/venues/index.json")?.let { Wire.json.decodeFromString<List<String>>(it) }.orEmpty()
-        ids.mapNotNull { id -> read("/venues/$id.json")?.let { Wire.json.decodeFromString<VenueFile>(it) } }
+    /**
+     * Venues imported from outside data, bundled as resources (see [VenueFile]). Files with
+     * mistakes are left out, so one bad venue can't take the others down.
+     */
+    private val importedReports: List<VenueReport> by lazy {
+        VenueCatalogue.load(builtInVenueIds, builtInEventIds) { name ->
+            DemoData::class.java.getResourceAsStream("/venues/$name")?.use { it.readBytes().decodeToString() }
+        }
     }
 
-    private val importedVenues: List<Venue> by lazy { importedFiles.map { VenueBuilder.build(it.venue.copy(stands = CornerStands.addTo(Dugouts.liftMainSide(it.venue.stands)))) } }
+    /** Imported venues that aren't available because their files have mistakes. */
+    val skippedVenues: List<VenueReport> get() = importedReports.filter { !it.ok }
+
+    /** IDs an imported venue can't use. */
+    val builtInVenueIds: Set<String> get() = setOf(demoVenueDto.id)
+    val builtInEventIds: Set<String> get() = demoSeries.map { it.series.id }.toSet()
+
+    private val importedVenues: List<Venue> by lazy { importedReports.filter { it.ok }.map { it.venue!! } }
 
     val venues: List<Venue> by lazy { listOf(demoVenue) + importedVenues }
 
@@ -76,18 +84,23 @@ object DemoData {
     )
 
     private val seriesDefs: List<SeriesDef> by lazy {
-        val imported = importedFiles.zip(importedVenues).flatMap { (file, venue) ->
-            file.events.map { e ->
+        val imported = importedReports.filter { it.ok }.flatMap { report ->
+            val venue = report.venue!!
+            report.file!!.events.map { e ->
                 SeriesDef(EventSchedule.Series(e.id, e.everyDays, LocalTime.parse(e.time))) { id, label, at ->
                     Event(id, e.title, e.subtitle, label, venue, e.category, e.homeTeam, e.awayTeam, at)
                 }
             }
         }
+        imported + demoSeries
+    }
+
+    private val demoSeries: List<SeriesDef> by lazy {
         fun demo(id: String, days: Int, time: String, title: String, subtitle: String, category: String, home: String?, away: String?) =
             SeriesDef(EventSchedule.Series(id, days, LocalTime.parse(time))) { occ, label, at ->
                 Event(occ, title, subtitle, label, demoVenue, category, home, away, at)
             }
-        imported + listOf(
+        listOf(
             demo("ev-clasico", 2, "21:00", "FC Barcelona vs Real Madrid", "El Clásico · La Liga Matchday 18", "Football", "FC Barcelona", "Real Madrid"),
             demo("ev-atleti", 3, "18:30", "FC Barcelona vs Atlético Madrid", "La Liga · Matchday 22", "Football", "FC Barcelona", "Atlético Madrid"),
             demo("ev-concert", 3, "20:00", "Summer Stadium Concert", "Live music · Open air", "Concert", null, null),
