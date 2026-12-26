@@ -21,6 +21,7 @@ import com.ticket.booker3d.api.HoldResponse
 import com.ticket.booker3d.api.SeatFeedMessage
 import com.ticket.booker3d.api.Wire
 import com.ticket.booker3d.data.DemoData
+import com.ticket.booker3d.discovery.ServerInfo
 import com.ticket.booker3d.data.FakeBookingApi
 import com.ticket.booker3d.data.Hold
 import com.ticket.booker3d.data.HoldResult
@@ -86,9 +87,12 @@ private val venueModels = java.util.concurrent.ConcurrentHashMap<String, VenueMo
 
 private fun Hold.toResponse() = HoldResponse(this, (expiresAtMillis - System.currentTimeMillis()).coerceAtLeast(0))
 
-fun Application.bookingRoutes(engine: FakeBookingApi) = routing {
+fun Application.bookingRoutes(engine: FakeBookingApi, info: ServerInfo) = routing {
 
     get("/health") { call.respond(mapOf("status" to "ok")) }
+
+    // Which server this is: the app checks it before connecting.
+    get("/server-info") { call.respond(info) }
 
     // Static 3D model of the venue (seats excluded), generated from the same layout as the seat map.
     get("/venues/{venueId}/model.glb") {

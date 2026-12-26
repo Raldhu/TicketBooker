@@ -42,25 +42,64 @@
 ---
 
 ## Contents
-1. [Quick start](#quick-start)
-2. [Test data cheat sheet](#test-data-cheat-sheet): test cards, users, settings, error cases
-3. [How it works](#how-it-works)
-4. [REST and WebSocket API](#rest-and-websocket-api)
-5. [Database](#database)
-6. [What each file does](#what-each-file-does)
-7. [Tests](#tests)
-8. [Not production-ready yet](#not-production-ready-yet)
-9. [License](#license)
+1. [Download and use the app](#download-and-use-the-app)
+2. [Quick start for developers](#quick-start-for-developers)
+3. [Test data cheat sheet](#test-data-cheat-sheet): test cards, users, settings, error cases
+4. [How it works](#how-it-works)
+5. [REST and WebSocket API](#rest-and-websocket-api)
+6. [Database](#database)
+7. [What each file does](#what-each-file-does)
+8. [Tests](#tests)
+9. [Not production-ready yet](#not-production-ready-yet)
+10. [License](#license)
 
 ---
 
-## Quick start
+## Download and use the app
 
-The phone and the computer must be on the same Wi-Fi.
+You need an Android phone (Android 7 or later) and a computer on the **same Wi-Fi**. The computer runs the booking server; the app doesn't work without one.
+
+### 1. Install the app on your phone
+
+1. On your phone, open the [latest release](https://github.com/Raldhu/TicketBooker/releases/latest).
+2. Under **Assets**, tap the file ending in `.apk` to download it.
+3. Open the downloaded file. If Android asks, allow your browser to install unknown apps, then go back and tap **Install**.
+4. If Play Protect warns about an unknown developer, that's because the app isn't on Google Play. Continue only if you downloaded it from this page.
+
+If it says "App not installed", uninstall any older copy of TicketBooker and try again.
+
+### 2. Start the server on your computer
+
+You need [Git](https://git-scm.com/downloads) and a [JDK](https://adoptium.net), version 17 or later. In a terminal (on Windows, use Git Bash):
 
 ```bash
-./scripts/start-server.sh             # build and start the server in the background, print its LAN URL
-./scripts/start-server.sh --install   # also build and install the app, pointed at that URL
+git clone https://github.com/Raldhu/TicketBooker.git
+cd TicketBooker
+./scripts/start-server.sh
+```
+
+The first start downloads what it needs and can take a few minutes. It's ready when it prints `Server is up.` If the computer's firewall asks, allow access. To stop it later, run `./scripts/stop-server.sh`.
+
+### 3. Book a seat
+
+1. Open TicketBooker. It finds your computer by itself. If it can't, type the address the computer printed, or see [Connecting phones](#connecting-phones).
+2. Create an account with your email and tap the link sent to you, or continue with Google.
+3. Pick an event, tap a stand, then tap **View seats**.
+4. Tap a seat to see the view from it, then **Hold this seat**. You can hold up to 6 seats; a timer shows how long they're yours.
+5. Open your basket and pay with a test card: `4242 4242 4242 4242`, any future expiry date and any 3-digit CVC. **Nothing is ever charged**, and real cards are refused.
+6. Your ticket and its QR code are under **My tickets**, even when you're offline.
+
+Friends on the same Wi-Fi can install the app too and book from the same seats. These are demo tickets: they don't admit you to a real event.
+
+---
+
+## Quick start for developers
+
+Start the server on any computer, and open the app on any phone on the same Wi-Fi. The app finds the server by itself; no address to set, in debug or release builds.
+
+```bash
+./scripts/start-server.sh             # build and start the server in the background
+./scripts/start-server.sh --install   # also build the app and install it on a USB-connected phone
 ./scripts/stop-server.sh              # stop it
 ./scripts/start-server.sh --reset-db  # delete all bookings (asks first; server must be stopped)
 ```
@@ -75,10 +114,35 @@ Run scripts with `./` (from the project root) or `./scripts/...`. Typing only `s
 
 | Option | Default | Meaning |
 |---|---|---|
-| `bookingBaseUrl` | `http://<this computer's LAN IP>:8080` | Server the app talks to |
 | `bookingBackend` | `remote` | `fake` runs the whole booking engine inside the app, no server needed |
 
-Example: `./gradlew :app:installDebug -PbookingBaseUrl=http://192.168.1.20:8080`
+Example: `./gradlew :app:installDebug -PbookingBackend=fake`
+
+### Connecting phones
+
+- The event list shows which computer the app is connected to. Tap **Change** to pick another one or type an address.
+- The app remembers its server and finds it again when the computer's address changes. If that server is gone and exactly one other is running, it uses that one; with several, it asks.
+- **To share seats and tickets, all phones must use the same server.** Each computer has its own bookings database.
+- **On another computer:** copy the project there, plus `app/google-services.json` (it isn't in git), and run `./scripts/start-server.sh`. It needs a JDK; the Android SDK is only needed to build the app. Without `google-services.json` the server runs in development mode, which doesn't check who users are. On Windows, run the script in Git Bash.
+- **Phone doesn't find the server?** Allow port 8080, both TCP and UDP, in the computer's firewall (Linux: `sudo ufw allow 8080`; Windows and macOS: click Allow when asked). Turn off any VPN on the phone. Guest and office Wi-Fi often stops devices from talking to each other: use a home network or a phone hotspot.
+- **Use networks you trust.** Traffic is plain HTTP, and the app connects to any TicketBooker server that answers.
+
+### Release build
+
+1. Create a signing key once. **Back it up with its password**: phones only accept updates signed with the same key.
+   ```bash
+   keytool -genkeypair -v -keystore release.jks -alias ticketbooker -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. Create `keystore.properties` in the project root (git ignores both files):
+   ```properties
+   storeFile=release.jks
+   storePassword=...
+   keyAlias=ticketbooker
+   keyPassword=...
+   ```
+3. Google sign-in only accepts known signing keys. Run `keytool -list -v -keystore release.jks`, add the SHA-1 in the Firebase console (Project settings → your app → Add fingerprint), and download `app/google-services.json` again.
+4. `./gradlew :app:assembleRelease` makes `app/build/outputs/apk/release/app-release.apk`. Send it to any phone with Android 7 or later. A phone that has the debug app must uninstall it first, because the signing key differs.
+5. To publish it, create a [new GitHub release](https://github.com/Raldhu/TicketBooker/releases/new) with a tag such as `v1.0` and attach the APK. Raise `versionCode` and `versionName` in `app/build.gradle.kts` before each later release.
 
 ---
 
@@ -303,8 +367,9 @@ The same class runs inside the server (with `SqliteBookingStore`) and inside the
 
 ### Networking
 
-- The app's base URL is fixed at build time (`BuildConfig.BOOKING_BASE_URL`). By default Gradle finds the computer's LAN IP, so the phone works over Wi-Fi without USB.
-- Debug builds allow plain HTTP to any address (`app/src/debug/res/xml/network_security_config.xml`). Release builds allow it only to `localhost`, `127.0.0.1` and the emulator's `10.0.2.2`; everything else needs HTTPS.
+- **Finding the server.** The phone broadcasts a question on UDP port 8080 (`Discovery`), every running server answers with its ID, name and port (`DiscoveryResponder`), and `ServerFinder` picks one. If nobody answers it tries `127.0.0.1:8080` (USB with `adb reverse tcp:8080 tcp:8080`) and, on an emulator, `10.0.2.2:8080`.
+- **Plain HTTP** is allowed to any address in all builds, because the server's address isn't known in advance.
+- **`targetSdk` is 36 on purpose.** Android 17 blocks apps targeting 37 from the local network unless the user grants a permission; apps targeting 36 need none.
 
 ---
 
@@ -315,6 +380,7 @@ Every request carries a Firebase ID token (or `X-User-Id` in development mode). 
 | Method and path | Body | Responses |
 |---|---|---|
 | `GET /health` | | 200 |
+| `GET /server-info` | | `{id, name, port}`: which computer this is |
 | `GET /events` | | 200 list of events |
 | `GET /events/{eventId}` | | 200 event with its venue layout (with OSM attribution if imported), 404 |
 | `GET /venues/{venueId}` | | 200 venue layout |
@@ -361,10 +427,10 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 |---|---|
 | `settings.gradle.kts` | Declares the modules `:app`, `:shared`, `:server` |
 | `gradle/libs.versions.toml` | All library versions in one place |
-| `app/build.gradle.kts` | Android build; works out the LAN IP for `BOOKING_BASE_URL`; `bookingBackend` switch |
+| `app/build.gradle.kts` | Android build; release signing; `bookingBackend` switch |
 | `server/build.gradle.kts` | Server build; `installDist`; `importOsmStadium` and `checkVenues` tasks |
 | `shared/build.gradle.kts` | Plain Kotlin library used by both |
-| `scripts/start-server.sh` | Builds and starts the server in the background, waits for `/health`, prints the LAN URL; `--install`, `--reset-db` |
+| `scripts/start-server.sh` | Builds and starts the server in the background, waits for `/health`; `--install`, `--reset-db` |
 | `scripts/stop-server.sh` | Stops the server by its saved process ID (forces after 10 s) |
 | `scripts/import-osm-stadium.sh` | Runs the OpenStreetMap importer |
 | `scripts/check-venues.sh` | Checks the venue files and explains any mistakes |
@@ -386,6 +452,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `data/VenueCatalogue.kt` | Loads the listed venue files, leaving out any with mistakes or IDs already in use |
 | `data/RingStands.kt` | Splits a cricket ground's curved stands into blocks that join up all the way round |
 | `data/VenueBuilder.kt` | Turns a compact venue description (stands, rows, seats per row) into full seats with IDs and 3D positions |
+| `discovery/Discovery.kt` | How phones and servers find each other: the question, the answer, both sides |
 | `tickets/TicketSigner.kt` | Signs and checks ticket codes (HMAC-SHA256, constant-time comparison), key helpers |
 | `payments/Payments.kt` | Payment sandbox: `PaymentIntent`, `PaymentStatus`, `PaymentResult`, the test cards and on-phone card checks (`TestCards.tokenize`, Luhn, brand), and `FakePaymentGateway` |
 | `geometry/Vec3.kt` | Small 3D vector type (X along a football pitch or east at a cricket ground, Y up, Z across or south, metres) |
@@ -419,6 +486,8 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `AppGraph.kt` | Creates and shares the HTTP client, booking API, repository and ticket cache (manual dependency injection) |
 | `data/RemoteBookingApi.kt` | `BookingApi` over HTTP and WebSocket; maps status codes to results; reconnects the seat feed |
 | `data/EventRepository.kt` | Loads events, venues and 3D models from the server (`Remote…`) or the built-in demo (`Local…`); saves models on the phone and re-downloads only when the ETag changes |
+| `data/ServerFinder.kt` | Finds the server on the Wi-Fi, remembers it, and follows it to a new address |
+| `ui/ServerScreen.kt` | Searching, choosing a server, typing an address |
 | `data/TicketStore.kt` | Offline copy of tickets in `tickets.json` (atomic writes; replaced by the server's list when online) |
 | `ui/EventListScreen.kt` | Event list with a football or cricket drawing on each card, "My tickets" button, server-unreachable hint |
 | `ui/EventsViewModels.kt` | Loading states for the event list and for opening one event (event + venue + model) |
@@ -436,20 +505,22 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | `render/SeatModels.kt` | Splits stands into seat blocks, picks each seat's look and detail level, and rebuilds only blocks that changed |
 | `render/StadiumOverlay.kt` | 2D layer over the 3D view: sky, stand highlights, price labels; booking colours (`SceneColors`) |
 | `AndroidManifest.xml` | Permissions (internet; camera comes with the scanner library and is asked for when used), network security config, scanner screen orientation |
-| `res/xml/network_security_config.xml` | Release: HTTPS, except plain HTTP to localhost and the emulator host |
-| `debug/res/xml/network_security_config.xml` | Debug: allows plain HTTP to the dev server |
+| `res/xml/network_security_config.xml` | Allows plain HTTP, for a server on the same Wi-Fi |
 
 ---
 
 ## Tests
 
-`./gradlew test` runs 101 tests:
+`./gradlew test` runs 114 tests:
 
 | File | Covers |
 |---|---|
 | `shared/.../data/FakeBookingApiTest.kt` | Baskets, all-or-nothing holds, 6-seat cap, removing seats, expiry, tickets |
 | `shared/.../data/EventScheduleTest.kt` | Rolling dates, occurrence IDs, ticket expiry |
 | `app/.../ui/EventTimeTest.kt` | "Today · 21:00 IST" labels and countdowns |
+| `shared/.../discovery/DiscoveryTest.kt` | A phone finds a running server; no server; other messages ignored |
+| `app/.../data/ServerFinderTest.kt` | One or several servers, remembering, a changed address, another computer, USB, typed addresses |
+| `app/.../data/RemoteUrlTest.kt` | Where the live seat connection goes |
 | `app/.../ui/EventSearchTest.kt` | Event search ignores case, accents and word order |
 | `shared/.../data/CornerStandsTest.kt` | Four corners per tier in football venues, inside the bowl, no seat overlaps |
 | `shared/.../data/SeatFinderTest.kt` | Find-together picks |
@@ -473,7 +544,7 @@ Look inside with `sqlite3 server/data/bookings.db` (stop the server before editi
 | Payments | Sandbox | A real provider (Stripe, Adyen…) via its app library and server confirmation |
 | Gate | Done: signed codes, and only accounts in `STAFF_EMAILS` can scan | Staff roles in a database |
 | Names and data | Real stadium and club names as placeholders | Licensing; keep OSM attribution (ODbL) |
-| Transport | HTTP in debug | HTTPS |
+| Transport | Plain HTTP on the local Wi-Fi | HTTPS |
 
 ---
 

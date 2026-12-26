@@ -48,8 +48,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -59,11 +59,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * WebSocket per event for live seat changes (reconnects with backoff).
  */
 class RemoteBookingApi(
-    private val baseUrl: String,
+    /** The server's address now; it changes when the app finds another server. */
+    private val baseUrl: StateFlow<String>,
     /** The current user's ID (the Firebase uid when signed in). Read on every call, since it can change. */
     private val userId: () -> String,
     private val scope: CoroutineScope,
-    private val client: HttpClient = defaultClient(baseUrl),
+    private val client: HttpClient = defaultClient({ baseUrl.value }),
 ) : BookingApi {
 
     private val feeds = ConcurrentHashMap<String, MutableStateFlow<Map<String, SeatClaim>>>()
@@ -77,10 +78,18 @@ class RemoteBookingApi(
         }.asStateFlow()
 
     private fun startFeed(eventId: String, feed: MutableStateFlow<Map<String, SeatClaim>>) = scope.launch {
+        // Starts over whenever the app switches to another server.
+        baseUrl.collectLatest { url ->
+            feed.value = emptyMap()
+            followSeats(eventId, liveUrl(url), feed)
+        }
+    }
+
+    private suspend fun followSeats(eventId: String, liveUrl: String, feed: MutableStateFlow<Map<String, SeatClaim>>) {
         var backoffMillis = 1_000L
-        while (isActive) {
+        while (true) {
             try {
-                client.webSocket("/events/$eventId/seats/live", request = { asUser() }) {
+                client.webSocket("$liveUrl/events/$eventId/seats/live", request = { asUser() }) {
                     connections.incrementAndGet()
                     _isConnected.value = true
                     backoffMillis = 1_000L
@@ -263,7 +272,7 @@ class RemoteBookingApi(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        throw BookingException("Can't reach the booking server at $baseUrl", e)
+        throw BookingException("Can't reach the booking server", e)
     }
 
     private fun unexpected(response: HttpResponse) =
@@ -272,13 +281,16 @@ class RemoteBookingApi(
     companion object {
         private const val TAG = "RemoteBookingApi"
 
+        /** http→ws, https→wss. Spelled out because Ktor turns a relative WebSocket path into plain ws:// even for an https:// server. */
+        private fun liveUrl(baseUrl: String) = baseUrl.replaceFirst("http", "ws")
+
         /**
          * The app's HTTP client. With a [token] provider, every request (WebSocket handshakes
          * included) gets `Authorization: Bearer <Firebase ID token>`, fetched just before sending.
          */
-        fun defaultClient(baseUrl: String, token: (suspend () -> String?)? = null) = HttpClient(OkHttp) {
+        fun defaultClient(baseUrl: () -> String, token: (suspend () -> String?)? = null) = HttpClient(OkHttp) {
             expectSuccess = false
-            defaultRequest { url(baseUrl) }
+            defaultRequest { url(baseUrl()) } // runs for every request
             install(HttpTimeout) {
                 connectTimeoutMillis = 5_000
                 requestTimeoutMillis = 15_000

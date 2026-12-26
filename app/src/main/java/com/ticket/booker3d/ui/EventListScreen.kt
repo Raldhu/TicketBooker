@@ -14,7 +14,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.shape.CircleShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.itemsIndexed
-import com.ticket.booker3d.BuildConfig
+import com.ticket.booker3d.AppGraph
+import com.ticket.booker3d.data.ServerState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -100,6 +101,7 @@ fun EventListScreen(
                         "Pick an event, then choose your seat in 3D.",
                         style = MaterialTheme.typography.bodyMedium, color = TextMid,
                     )
+                    if (AppGraph.usesServer) ServerLine()
                     if (searchOpen) {
                         Spacer(Modifier.height(14.dp))
                         OutlinedTextField(
@@ -278,6 +280,18 @@ private fun StadiumArt(modifier: Modifier, cricket: Boolean) {
     }
 }
 
+/** Which computer the app is connected to; tap to change it. */
+@Composable
+private fun ServerLine() {
+    val state by AppGraph.servers.state.collectAsState()
+    val name = (state as? ServerState.Connected)?.server?.name
+    Text(
+        if (name != null) "Server: $name · Change" else "Not connected · Find server",
+        style = MaterialTheme.typography.labelMedium, color = Gold,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { AppGraph.changeServer() }.padding(vertical = 8.dp),
+    )
+}
+
 @Composable
 private fun SkeletonCard() {
     val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
@@ -297,7 +311,7 @@ fun ErrorBlock(title: String, detail: String, onRetry: () -> Unit, onBack: (() -
         Text(title, style = MaterialTheme.typography.titleLarge)
         Text(detail, style = MaterialTheme.typography.bodyMedium, color = TextMid)
         Text(
-            "Is the server running? Start it with ./scripts/start-server.sh. Your phone must be on the same Wi-Fi as the computer (server: ${BuildConfig.BOOKING_BASE_URL}).",
+            "Check that the server is running on the computer (./scripts/start-server.sh) and that this phone is on the same Wi-Fi.",
             style = MaterialTheme.typography.bodySmall, color = TextMid,
         )
         Spacer(Modifier.height(8.dp))
@@ -305,6 +319,7 @@ fun ErrorBlock(title: String, detail: String, onRetry: () -> Unit, onBack: (() -
             if (onBack != null) OutlinedButton(onClick = onBack) { Text("Back") }
             Button(onClick = onRetry) { Text("Try again") }
         }
+        if (AppGraph.usesServer) TextButton(onClick = AppGraph::changeServer) { Text("Find server") }
     }
 }
 

@@ -11,6 +11,9 @@ import com.ticket.booker3d.server.auth.DevAuthenticator
 import com.ticket.booker3d.server.auth.FirebaseAuthenticator
 import com.ticket.booker3d.server.auth.InMemoryUserDirectory
 import com.ticket.booker3d.server.auth.UserDirectory
+import com.ticket.booker3d.discovery.Discovery
+import com.ticket.booker3d.discovery.DiscoveryResponder
+import com.ticket.booker3d.discovery.ServerInfo
 import com.ticket.booker3d.tickets.TicketSigner
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
@@ -45,6 +48,8 @@ fun main() {
     val store = SqliteBookingStore(dbPath)
     LoggerFactory.getLogger("TicketBooker").info("Bookings database: ${File(dbPath).absolutePath}")
     logSkippedVenues()
+    val info = ServerInfo(id = serverId(File(File(dbPath).absoluteFile.parentFile, "server-id")), name = computerName(), port = port)
+    answerPhones(info)
     Runtime.getRuntime().addShutdownHook(Thread { store.close() })
     embeddedServer(Netty, port = port, host = "0.0.0.0") {
         val engine = FakeBookingApi(
@@ -55,9 +60,29 @@ fun main() {
             simulateCrowd = System.getenv("SIMULATE_CROWD")?.toBooleanStrictOrNull() ?: true,
             signer = TicketSigner(signingKey(File(File(dbPath).absoluteFile.parentFile, "ticket-signing.key"))),
         )
-        module(engine, authenticator(), users = store)
+        module(engine, authenticator(), users = store, info = info)
     }.start(wait = true)
 }
+
+/** Lets phones on the same Wi-Fi find this server by themselves. Without it they can still type the address. */
+private fun answerPhones(info: ServerInfo) {
+    val log = LoggerFactory.getLogger("TicketBooker")
+    try {
+        DiscoveryResponder(info)
+        log.info("Phones on the same Wi-Fi can find this server as \"${info.name}\"")
+    } catch (e: java.net.SocketException) {
+        log.warn("UDP port ${Discovery.PORT} is taken (another server running?): phones must type this computer's address. ${e.message}")
+    }
+}
+
+/** This server's ID, made once and kept next to the database, so phones recognise it when its address changes. */
+private fun serverId(file: File): String {
+    if (file.exists()) file.readText().trim().takeIf { it.isNotEmpty() }?.let { return it }
+    return java.util.UUID.randomUUID().toString().also { file.parentFile?.mkdirs(); file.writeText(it) }
+}
+
+private fun computerName(): String =
+    runCatching { java.net.InetAddress.getLocalHost().hostName.removeSuffix(".local") }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Computer"
 
 /** Venue files with mistakes are left out of the catalogue; say which, and why. */
 private fun logSkippedVenues() {
@@ -102,6 +127,7 @@ fun Application.module(
     engine: FakeBookingApi,
     auth: Authenticator = DevAuthenticator,
     users: UserDirectory = InMemoryUserDirectory(),
+    info: ServerInfo = ServerInfo(id = "test", name = "Test", port = 8080),
 ) {
     attributes.put(AuthKey, auth)
     attributes.put(UsersKey, users)
@@ -120,5 +146,5 @@ fun Application.module(
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("BAD_REQUEST", e.message ?: "Bad request"))
         }
     }
-    bookingRoutes(engine)
+    bookingRoutes(engine, info)
 }

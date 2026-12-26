@@ -7,7 +7,9 @@ import com.ticket.booker3d.data.FakeBookingApi
 import com.ticket.booker3d.data.LocalEventRepository
 import com.ticket.booker3d.data.RemoteBookingApi
 import com.ticket.booker3d.data.RemoteEventRepository
+import com.ticket.booker3d.data.ServerFinder
 import com.ticket.booker3d.data.TicketStore
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,12 +41,35 @@ object AppGraph {
     /** Short TTL so the timer is easy to watch with the in-process fake. The server sets its own. */
     private const val DEMO_HOLD_TTL_MILLIS = 2 * 60_000L
 
+    /** False with the in-process fake backend, which needs no server. */
+    val usesServer: Boolean get() = !useFake
+
     private val useFake = BuildConfig.BOOKING_BACKEND == "fake"
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** Finds the computer running the server on this Wi-Fi. */
+    val servers: ServerFinder by lazy {
+        val usb = "http://127.0.0.1:8080" // with `adb reverse tcp:8080 tcp:8080`
+        val emulatorHost = "http://10.0.2.2:8080"
+        val isEmulator = android.os.Build.HARDWARE == "ranchu"
+        ServerFinder(java.io.File(filesDir, "server.json"), if (isEmulator) listOf(emulatorHost, usb) else listOf(usb))
+    }
+
+    private var connecting = false
+
+    /** Looks for the server when the app starts; later calls (screen rotation) do nothing. */
+    fun connectOnce() {
+        if (useFake || connecting) return
+        connecting = true
+        appScope.launch { servers.connect() }
+    }
+
+    /** Lets the user pick a server; the app shows the server page meanwhile. */
+    fun changeServer() { appScope.launch { servers.search() } }
+
     /** One HTTP client (connection pool, WebSockets) for the whole app. */
     private val httpClient by lazy {
-        RemoteBookingApi.defaultClient(BuildConfig.BOOKING_BASE_URL, token = { if (signInRequired) account.token() else null })
+        RemoteBookingApi.defaultClient({ servers.baseUrl.value }, token = { if (signInRequired) account.token() else null })
     }
 
     /** Chosen at build time: -PbookingBackend=remote (default) or fake. */
@@ -55,7 +80,7 @@ object AppGraph {
 
     /** The server connection, also used for account calls that aren't part of [BookingApi]. */
     val remoteApi: RemoteBookingApi by lazy {
-        RemoteBookingApi(BuildConfig.BOOKING_BASE_URL, { currentUserId }, appScope, httpClient)
+        RemoteBookingApi(servers.baseUrl, { currentUserId }, appScope, httpClient)
     }
 
     private lateinit var appContext: android.content.Context

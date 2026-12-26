@@ -1,10 +1,13 @@
-import java.net.DatagramSocket
-import java.net.InetAddress
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Release signing: keystore.properties in the project root (not committed). See README, "Release build".
+val keystoreFile = rootProject.file("keystore.properties")
+val keystore = Properties().apply { if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) } }
 
 android {
     namespace = "com.ticket.booker3d"
@@ -15,18 +18,16 @@ android {
     defaultConfig {
         applicationId = "com.ticket.booker3d"
         minSdk = 24
-        targetSdk = 37
+        // 36, not 37: Android 17 blocks apps targeting 37 from the local network (where the server is)
+        // unless the user grants a permission. Apps targeting 36 can reach it without asking.
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 
         // Booking backend: "remote" (the Ktor server in :server) or "fake" (in-process, no server needed).
-        // Override with ./gradlew -PbookingBackend=fake or -PbookingBaseUrl=http://10.0.2.2:8080
+        // The server's address isn't set here: the app finds the server on the Wi-Fi (ServerFinder).
         val backend = (project.findProperty("bookingBackend") as String?) ?: "remote"
-        // Default: this computer's Wi-Fi/LAN address, so a phone on the same network needs no USB.
-        // -PbookingBaseUrl=http://127.0.0.1:8080 for USB with `adb reverse tcp:8080 tcp:8080`.
-        val baseUrl = (project.findProperty("bookingBaseUrl") as String?) ?: "http://${lanAddress()}:8080"
         buildConfigField("String", "BOOKING_BACKEND", "\"$backend\"")
-        buildConfigField("String", "BOOKING_BASE_URL", "\"$baseUrl\"")
 
         // Firebase login settings, read from app/google-services.json (not committed). Without that
         // file the app still builds and runs, without sign-in (each install gets a random user ID).
@@ -36,8 +37,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (keystoreFile.exists()) create("release") {
+            storeFile = rootProject.file(keystore.getProperty("storeFile"))
+            storePassword = keystore.getProperty("storePassword")
+            keyAlias = keystore.getProperty("keyAlias")
+            keyPassword = keystore.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release") // null: the APK is unsigned and can't be installed
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -88,18 +99,6 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
-}
-/**
- * The address this computer uses to reach other machines (the interface on the default route).
- * Connecting a UDP socket sends nothing; it only asks the OS which local address it would use.
- */
-fun lanAddress(): String = try {
-    DatagramSocket().use { socket ->
-        socket.connect(InetAddress.getByName("8.8.8.8"), 53)
-        socket.localAddress.hostAddress.takeUnless { it == "0.0.0.0" } ?: "127.0.0.1"
-    }
-} catch (e: Exception) {
-    "127.0.0.1"
 }
 
 /**

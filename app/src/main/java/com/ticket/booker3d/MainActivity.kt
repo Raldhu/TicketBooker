@@ -17,7 +17,9 @@ import androidx.compose.runtime.setValue
 import com.ticket.booker3d.ui.EventListScreen
 import com.ticket.booker3d.ui.EventScreen
 import com.ticket.booker3d.ui.MyTicketsScreen
+import com.ticket.booker3d.data.ServerState
 import com.ticket.booker3d.ui.ScannerScreen
+import com.ticket.booker3d.ui.ServerScreen
 import com.ticket.booker3d.ui.theme.TicketBookerTheme
 
 class MainActivity : ComponentActivity() {
@@ -46,6 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppGraph.init(this)
+        AppGraph.connectOnce()
         // Light status-bar icons: the whole app is dark.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -53,6 +56,15 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             TicketBookerTheme {
+                // Server gate: first find the computer running the server. Leaving a server drops the
+                // screens' ViewModels, so everything is loaded again from the next one.
+                val server by AppGraph.servers.state.collectAsState()
+                val open = !AppGraph.usesServer || server is ServerState.Connected || server == ServerState.Offline
+                LaunchedEffect(open) { if (!open) viewModelStore.clear() }
+                if (!open) {
+                    ServerScreen(AppGraph.servers, server)
+                    return@TicketBookerTheme
+                }
                 // Sign-in gate: with login set up, nothing else is shown until someone signs in.
                 val user by AppGraph.account.user.collectAsState()
                 if (AppGraph.signInRequired && user == null) {
@@ -63,7 +75,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(user?.uid) { if (user != null && AppGraph.signInRequired) claimDeviceTickets() }
 
                 // A tiny back stack of routes ("list", "tickets", "event:<id>"), saved across rotation.
-                var stack by rememberSaveable { mutableStateOf("list") }
+                var stack by rememberSaveable { mutableStateOf(if (server == ServerState.Offline) "list\ntickets" else "list") }
                 fun push(route: String) { stack = "$stack\n$route" }
                 fun pop() { stack = stack.substringBeforeLast("\n", "list") }
                 val route = stack.substringAfterLast("\n")

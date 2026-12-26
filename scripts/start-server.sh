@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Starts the fake booking server in the background and prints the address phones should use.
+# Starts the fake booking server in the background. Phones on the same Wi-Fi find it by themselves.
 #   ./scripts/start-server.sh            start the server
-#   ./scripts/start-server.sh --install  also build the app for this address and install it on a USB-connected phone
+#   ./scripts/start-server.sh --install  also build the app and install it on a USB-connected phone
 #   ./scripts/start-server.sh --reset-db delete all bookings first (asks to confirm)
 # Settings (environment): PORT (8080), HOLD_TTL_SECONDS (120), SIMULATE_CROWD (true),
 #                         DB_PATH (server/data/bookings.db), STAFF_EMAILS (gate scanner users),
@@ -50,18 +50,18 @@ else
   curl -sf "http://127.0.0.1:$PORT/health" >/dev/null || { echo "Server did not answer in 60s. Log: $LOG_FILE"; exit 1; }
 fi
 
-# Same choice of address as the app build: the interface on the default route.
+# For typing into the app, if a phone can't find the server by itself.
 IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}')"
 [[ -z "$IP" ]] && IP="$(ipconfig getifaddr en0 2>/dev/null || true)"   # macOS
 URL="http://${IP:-127.0.0.1}:$PORT"
 echo "Server is up."
-echo "  Phones on the same Wi-Fi: $URL"
+echo "  Phones on the same Wi-Fi connect by themselves. Address, if asked for: $URL"
 if [[ -n "$FIREBASE_PROJECT_ID" ]]; then echo "  Sign-in: Firebase project $FIREBASE_PROJECT_ID; gate staff: ${STAFF_EMAILS:-(none, set STAFF_EMAILS)}"; else echo "  Sign-in: OFF (development mode, X-User-Id trusted)"; fi
 echo "  Logs: $LOG_FILE"
 echo "  Bookings database: $DB_PATH"
 
 if [[ " $* " == *" --install "* ]]; then
-  echo "Building and installing the app for $URL..."
-  (cd "$ROOT" && ./gradlew -q :app:installDebug -PbookingBaseUrl="$URL")
+  echo "Building and installing the app..."
+  (cd "$ROOT" && ./gradlew -q :app:installDebug)
   echo "Installed. The USB cable can be unplugged."
 fi

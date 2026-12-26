@@ -445,7 +445,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 
 | File | What it does |
 |---|---|
-| `start-server.sh` | Builds the server, starts it in the background, waits until `/health` answers, and prints the Wi-Fi address phones should use. `--install` also builds and installs the app for that address. `--reset-db` deletes all bookings (after asking). Saves the process ID in `server/run/server.pid` and logs in `server.log` (outside `build/`, so `./gradlew clean` can't lose track of a running server). |
+| `start-server.sh` | Builds the server, starts it in the background, waits until `/health` answers, and prints its address in case a phone needs it typed in. `--install` also builds the app and installs it on a USB-connected phone. `--reset-db` deletes all bookings (after asking). Saves the process ID in `server/run/server.pid` and logs in `server.log` (outside `build/`, so `./gradlew clean` can't lose track of a running server). |
 | `stop-server.sh` | Stops the server started by the script, using the saved process ID. |
 | `import-osm-stadium.sh` | Runs the OpenStreetMap importer, e.g. `./scripts/import-osm-stadium.sh --name "Wembley Stadium"`. |
 | `check-venues.sh` | Checks the venue files and explains any mistakes. Changes nothing; exits with 1 if a venue would be left out. |
@@ -495,6 +495,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 
 | File | What it does |
 |---|---|
+| `discovery/Discovery.kt` | How phones find the server: the phone broadcasts a question on UDP port 8080 (`findServers`) and each server answers with its ID, name and port (`DiscoveryResponder`). The address is taken from where the answer came from. |
 | `TicketSigner.kt` | Makes and checks the signed ticket code (4.9). `sign(ticket)` builds `TB1|ref|event|issue|signature`; `verify(code)` returns the parts only if the signature matches. Also `newKey`, `random` (for tests and the app's offline mode) and hex conversion for the key file. |
 
 #### `payments/` — the payment sandbox
@@ -538,7 +539,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 
 ### 6.5 The `app` module
 
-**Build:** `app/build.gradle.kts` — the Android app. Sets the backend (`remote` by default, or `-PbookingBackend=fake`) and the server address (defaults to this computer's Wi-Fi IP, found by `lanAddress()`), and writes both into `BuildConfig`. Enables Compose. Depends on `shared`, SceneView, the Ktor client and ZXing.
+**Build:** `app/build.gradle.kts` — the Android app. Sets the backend (`remote` by default, or `-PbookingBackend=fake`) and writes it into `BuildConfig`. The server's address isn't built in: the app finds it (`ServerFinder`). `targetSdk` is 36 because Android 17 blocks apps targeting 37 from the local network unless the user grants a permission. Release builds are signed with the key named in `keystore.properties`. Enables Compose. Depends on `shared`, SceneView, the Ktor client and ZXing.
 
 **`app/src/main/AndroidManifest.xml`:** declares the app, its activity (`MainActivity`), internet permission, and the network security config. It also lets the scanner library's camera screen follow the phone's orientation. The camera permission comes from that library and is only asked for when the gate scanner opens.
 
@@ -556,6 +557,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 | `EventRepository.kt` | Loads events, events with venues, and stadium models. `RemoteEventRepository` fetches from the server, builds seats on a background thread and caches venues and models in memory. Stadium models are also saved in the phone's cache folder with their ETag and only downloaded again when they change (4.12). `LocalEventRepository` uses `DemoData` directly (for the fake backend). Turns network failures into a clear "Can't reach the server". |
 | `Account.kt` | **Sign-in.** Starts Firebase from the values in `BuildConfig` (taken from `google-services.json` at build time), and offers `signInWithGoogle` (Credential Manager), `signInWithEmail`, `signUp` (sets the name, sends the confirmation link, signs out again), `resendConfirmation`, `sendPasswordReset`, `token()` and `signOut`. Only accounts with a confirmed email count as signed in (`usable`). `user` is a StateFlow the app watches. Firebase errors become plain messages ("Wrong email or password."). |
 | `RemoteBookingApi.kt` | The **network version of `BookingApi`.** Each function becomes an HTTP call (the client adds `Authorization: Bearer <token>`), and server answers become results (for example 409 → `SeatUnavailable`). `startFeed` runs the live seat WebSocket with automatic reconnect and the `isConnected` flag. `defaultClient` sets up OkHttp with timeouts, JSON and WebSockets, plus an interceptor that fetches the Firebase token before each request. `me()` and `claimDevice()` are the account calls. Payment calls share `paymentCall`; cancel and transfer share `ticketAction`; `scanTicket` calls the gate. |
+| `ServerFinder.kt` | **Finds the server.** Uses the remembered server if it still answers, or finds it at its new address; otherwise the only one on the Wi-Fi; with none or several, asks the user. Also checks typed addresses. `state` drives the server page and `baseUrl` is where requests go. |
 | `TicketStore.kt` | Saves tickets to `files/tickets.json` and reads them back (writes go to a temporary file first, then replace the old one, so a crash can't leave half a file). |
 
 #### `render/` — the 3D view
@@ -580,6 +582,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 | `CheckoutSheet.kt` | The **test-mode checkout** screen: order summary and timer, card number, expiry and CVC fields with automatic formatting and per-field errors, the Pay button, the "is this you?" verify step, and the list of test cards. |
 | `TicketsViewModel.kt` | Loads My tickets (saved copy first, then the server's list, which replaces it), and runs **cancel** and **transfer** with a busy state and result messages. Also holds `ScannerViewModel`, which sends scanned codes to the gate and keeps the verdict. |
 | `MyTicketsScreen.kt` | **My tickets**: your signed-in email with Sign out (or the device ID without sign-in), the Gate button for staff only; upcoming tickets, then cancelled, then expired; each card opens to show its seats, its signed QR code, and **Transfer** / **Cancel & refund** (with confirmation dialogs). Shows "Scanned in at …" and "Sent to you by …". `ticketQrPayload` and `QrCode` make the QR image. |
+| `ServerScreen.kt` | **The server page**, shown until the app has a server: searching, the list of servers found, a field for typing an address, or continue with saved tickets only. |
 | `SignInScreen.kt` | **Sign-in, sign-up and "Confirm your email" pages**, shown until someone signs in. Sign-in: email, password (Show/Hide), Forgot password, Sign in, or Continue with Google. Sign-up: name, email, password twice, checked before sending. |
 | `ScannerScreen.kt` | **Gate scanner** for staff: asks for camera permission, opens the QR scanner (ZXing Android Embedded), or takes a typed code; shows the verdict as a big coloured card. |
 | `theme/Color.kt`, `Theme.kt`, `Type.kt` | The dark "night stadium" look: colours, the Material 3 colour scheme and text styles. |
@@ -591,7 +594,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 | `values/strings.xml`, `colors.xml`, `themes.xml` | App name, base colours and the window theme. |
 | `drawable/ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`, `mipmap-anydpi-v26/` | The **app icon**: a gold ticket with notched sides and a football pitch seen from above inside it, on the app's navy. Drawn as vectors (sharp at any size); the phone cuts it to its own shape (circle, squircle...). The monochrome version is used for Android 13 themed icons. |
 | `mipmap-*/ic_launcher*.webp` | The same icon as images for Android 7 (which has no adaptive icons). `docs/media/icon.png` is a 512 px version for the README. |
-| `xml/network_security_config.xml` | Allows plain HTTP to the local server (the debug version in `src/debug/res/xml/` allows it more widely for development). Needed because the test server doesn't use HTTPS. |
+| `xml/network_security_config.xml` | Allows plain HTTP to any address, because the server runs on a computer on the same Wi-Fi, without HTTPS, at an address not known in advance. |
 | `xml/backup_rules.xml`, `xml/data_extraction_rules.xml` | Android backup settings (defaults). |
 | `keepRules/rules.keep` | Code-shrinking rules for release builds. |
 
@@ -599,7 +602,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 
 ## Part 7: Tests
 
-Run all 101 with `./gradlew test`. They run on the computer in seconds; no phone needed.
+Run all 114 with `./gradlew test`. They run on the computer in seconds; no phone needed.
 
 | Test file | What it checks |
 |---|---|
@@ -617,6 +620,9 @@ Run all 101 with `./gradlew test`. They run on the computer in seconds; no phone
 | `shared/.../data/VenueCheckTest.kt` | Mistakes in venue files are explained; one bad venue doesn't stop the others; seats whose venue is gone can't be bought for nothing. |
 | `app/.../ui/VenueViewModelTest.kt` | The stadium screen logic with the fake backend: modes, back button, holding, basket, timer, checkout steps, declines, verify, expiry during checkout. |
 | `app/.../ui/EventTimeTest.kt` | "Today / Tomorrow" labels, IST naming and countdowns. |
+| `shared/.../discovery/DiscoveryTest.kt` | A phone finds a running server at the address it answered from; no server gives an empty list; other messages are ignored. |
+| `app/.../data/ServerFinderTest.kt` | One server is used without asking, several are offered; the choice is remembered and followed to a new address; another computer can take over; USB and typed addresses. |
+| `app/.../data/RemoteUrlTest.kt` | The live seat connection goes to the right address and port. |
 | `app/.../ui/EventSearchTest.kt` | Search ignores case, accents and word order. |
 | `ExampleUnitTest.kt`, `ExampleInstrumentedTest.kt` | Android Studio's template examples. |
 
@@ -627,14 +633,14 @@ Run all 101 with `./gradlew test`. They run on the computer in seconds; no phone
 ### 8.1 Everyday use
 
 ```bash
-./scripts/start-server.sh            # start the server (prints the address)
+./scripts/start-server.sh            # start the server
 ./scripts/start-server.sh --install  # ...and install the app on a USB-connected phone
 ./scripts/stop-server.sh             # stop it
 ./gradlew test                       # run all tests
 ./gradlew :app:installDebug          # build and install the app
 ```
 
-The phone and computer must be on the same Wi-Fi. The app is built with the computer's address at that moment; if the computer's IP changes, reinstall the app.
+The phone and computer must be on the same Wi-Fi. The app finds the server by itself, on whichever computer it runs, in debug and release builds. The README covers using another computer, phones that can't find the server, and making a release build.
 
 ### 8.2 Server settings (environment variables)
 
@@ -654,13 +660,13 @@ Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 | Option | Meaning |
 |---|---|
 | `-PbookingBackend=fake` | Run with no server: the booking engine runs inside the app. |
-| `-PbookingBaseUrl=http://...:8080` | Use a different server address (e.g. `http://10.0.2.2:8080` for the emulator, or `http://127.0.0.1:8080` with `adb reverse tcp:8080 tcp:8080` over USB). |
 
 ### 8.4 Server URLs
 
 | Method and path | What it does |
 |---|---|
 | `GET /health` | "Is the server up?" |
+| `GET /server-info` | Which computer this is (ID, name, port). The app checks it before connecting. |
 | `GET /events` | Upcoming events. |
 | `GET /events/{id}` | One event. |
 | `GET /venues/{id}` | A venue's layout (no seats). |
@@ -716,8 +722,8 @@ These are the real problems hit while building the app, roughly in the order the
 | | |
 |---|---|
 | **Problem** | The phone showed "Can't reach the server". The app pointed at `localhost`, which on a phone means the phone itself, not the computer. Working over USB needed `adb reverse` every time. |
-| **Fix** | The server listens on all network interfaces (`0.0.0.0`). The build finds the computer's Wi-Fi address (`lanAddress()` in `app/build.gradle.kts`) and puts it into the app. Android blocks plain HTTP by default, so `network_security_config.xml` allows it for development. `start-server.sh` and `stop-server.sh` start and stop the server in the background. |
-| **Lesson** | Running `stop-server.sh` gave "command not found": Linux only runs programs from the current folder when you write `./stop-server.sh`. The README now always shows the `./scripts/...` form. If the computer's IP changes, the app must be reinstalled; a hosted server with a fixed name would remove this. |
+| **Fix** | The server listens on all network interfaces (`0.0.0.0`). At first the build put the computer's Wi-Fi address into the app, which broke whenever the address changed. Now the app asks the Wi-Fi who is running the server and uses whichever computer answers (`Discovery`, `ServerFinder`). Android 17 also blocks apps targeting SDK 37 from the local network, so the app targets 36. Android blocks plain HTTP by default, so `network_security_config.xml` allows it. `start-server.sh` and `stop-server.sh` start and stop the server in the background. |
+| **Lesson** | Running `stop-server.sh` gave "command not found": Linux only runs programs from the current folder when you write `./stop-server.sh`. The README now always shows the `./scripts/...` form. Don't build in an address that can change: let the app look for it. |
 
 ### 10.2 The camera bobbing when flying between views
 
@@ -990,7 +996,7 @@ From OpenStreetMap. The importer downloads the map shapes around the stadium, fi
 Yes, build it with `-PbookingBackend=fake`: the same booking engine runs inside the app, with no live sharing between phones.
 
 **Q19. How is the project tested?**
-101 automated tests: booking rules, payments, the database surviving restarts, the HTTP routes and WebSocket, the stadium importer, 3D model validity, and the stadium screen's logic. Features were also checked by hand on two phones.
+114 automated tests: booking rules, payments, the database surviving restarts, the HTTP routes and WebSocket, the stadium importer, 3D model validity, and the stadium screen's logic. Features were also checked by hand on two phones.
 
 **Q20. What was the hardest problem?**
 Good candidates: smooth camera flights, corner stands (needing a general "stand frame" for angled stands and wedge-shaped rows), and fast seat updates (blocks plus vertex colours). Part 10 has the details.
