@@ -61,10 +61,11 @@ You need an Android phone (Android 7 or later) and a computer on the **same Wi-F
 
 ### 1. Install the app on your phone
 
-1. On your phone, open the [latest release](https://github.com/Raldhu/TicketBooker/releases/latest).
-2. Under **Assets**, tap the file ending in `.apk` to download it.
-3. Open the downloaded file. If Android asks, allow your browser to install unknown apps, then go back and tap **Install**.
-4. If Play Protect warns about an unknown developer, that's because the app isn't on Google Play. Continue only if you downloaded it from this page.
+**[⬇ Download TicketBooker 1.0 (APK, 30 MB)](https://github.com/Raldhu/TicketBooker/releases/download/v1.0/TicketBooker-v1.0.apk)**
+
+1. Open this page on your phone and tap the link above. Other versions are on the [releases page](https://github.com/Raldhu/TicketBooker/releases), under **Assets**.
+2. Open the downloaded file. If Android asks, allow your browser to install unknown apps, then go back and tap **Install**.
+3. If Play Protect warns about an unknown developer, that's because the app isn't on Google Play. Continue only if you downloaded it from this page.
 
 If it says "App not installed", uninstall any older copy of TicketBooker and try again.
 
@@ -142,7 +143,7 @@ Example: `./gradlew :app:installDebug -PbookingBackend=fake`
    ```
 3. Google sign-in only accepts known signing keys. Run `keytool -list -v -keystore release.jks`, add the SHA-1 in the Firebase console (Project settings → your app → Add fingerprint), and download `app/google-services.json` again.
 4. `./gradlew :app:assembleRelease` makes `app/build/outputs/apk/release/app-release.apk`. Send it to any phone with Android 7 or later. A phone that has the debug app must uninstall it first, because the signing key differs.
-5. To publish it, create a [new GitHub release](https://github.com/Raldhu/TicketBooker/releases/new) with a tag such as `v1.0` and attach the APK. Raise `versionCode` and `versionName` in `app/build.gradle.kts` before each later release.
+5. To publish it, create a [new GitHub release](https://github.com/Raldhu/TicketBooker/releases/new) with a tag such as `v1.0` and attach the APK. Raise `versionCode` and `versionName` in `app/build.gradle.kts` before each later release, and update the download link in [Install the app](#1-install-the-app-on-your-phone).
 
 ---
 
