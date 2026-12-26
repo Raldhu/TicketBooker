@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Release signing: keystore.properties in the project root (not committed). See README, "Release build".
+// Release signing: keystore.properties in the project root (not committed). See docs/REFERENCE.md, "Release build".
 val keystoreFile = rootProject.file("keystore.properties")
 val keystore = Properties().apply { if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) } }
 

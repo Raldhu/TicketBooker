@@ -2,7 +2,7 @@
 
 This guide explains the whole project in plain language: what the app does, how its parts fit together, how one booking travels through the code, and what every file is for. Read it top to bottom once. After that, use it as a map: when you want to change something, find the feature in Part 4 or the file in Part 6.
 
-The [README](../README.md) is the quick reference: setup commands, test cards and the API list. This guide is the explanation behind it.
+The [README](../README.md) covers installing and using the app. The [Reference](REFERENCE.md) has release builds, test cards, settings, the API and the database. This guide is the explanation behind them.
 
 ---
 
@@ -392,7 +392,7 @@ The server stores everything in SQLite at `server/data/bookings.db` (`SqliteBook
   2. `StadiumAnalysis` finds the pitch, measures how far the seating goes on each side, and turns that into stands.
   3. If it can't tell which mapped field is the stadium's own, or the ground isn't for football or cricket, it stops and says why instead of guessing.
   4. The result is saved as JSON. Map data needs the "© OpenStreetMap contributors" credit, which the app shows.
-- **Eden Gardens and Wankhede** (`eden-gardens.json`, `wankhede.json`): cricket grounds from the same importer. It measures the seating outward from the middle of the field every 5 degrees and describes the stands by compass direction. `RingStands` splits each curved stand into blocks turned to face the middle, and `CricketField` draws the oval, pitch, boundary and sight screens. See "Cricket grounds" in the README for the file format.
+- **Eden Gardens and Wankhede** (`eden-gardens.json`, `wankhede.json`): cricket grounds from the same importer. It measures the seating outward from the middle of the field every 5 degrees and describes the stands by compass direction. `RingStands` splits each curved stand into blocks turned to face the middle, and `CricketField` draws the oval, pitch, boundary and sight screens. See "Cricket grounds" in the [Reference](REFERENCE.md#cricket-grounds) for the file format.
 - **Checked before use:** `VenueCheck` goes through every venue file when the server starts. One with mistakes is left out and logged, and the rest keep working. `./scripts/check-venues.sh` runs the same check by hand.
 - **Added to every football stadium** when it loads:
   - `Dugouts.liftMainSide` raises the main side's stands 2.5 m so the front rows see over the team dugouts.
@@ -436,7 +436,8 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 | `gradle/wrapper/*`, `gradlew`, `gradlew.bat` | The Gradle wrapper: downloads the right Gradle version, so `./gradlew` works on any machine. |
 | `gradle/gradle-daemon-jvm.properties` | Which Java version Gradle runs on. |
 | `.gitignore` | What git leaves out: build output, IDE files, `local.properties`, keys, the bookings database, logs. |
-| `README.md` | Quick reference: setup, test cards, API, file table. |
+| `README.md` | Installing and using the app, and a short start for developers. |
+| `docs/REFERENCE.md` | Release builds, test cards, settings, venue files, the API and the database. |
 | `LICENSE` | MIT licence, plus notes on the OpenStreetMap data and real club names. |
 | `docs/PROJECT_GUIDE.md` | This guide. |
 | `docs/media/` | Screenshots, `demo.gif` and `demo.mp4` used by the README. |
@@ -640,7 +641,9 @@ Run all 114 with `./gradlew test`. They run on the computer in seconds; no phone
 ./gradlew :app:installDebug          # build and install the app
 ```
 
-The phone and computer must be on the same Wi-Fi. The app finds the server by itself, on whichever computer it runs, in debug and release builds. The README covers using another computer, phones that can't find the server, and making a release build.
+The phone and computer must be on the same Wi-Fi. The app finds the server by itself, on whichever computer it runs, in debug and release builds. The README covers phones that can't find the server; the [Reference](REFERENCE.md#release-build) covers making a release build.
+
+To run the server on another computer, copy the project there, plus `app/google-services.json` (it isn't in git; without it the server doesn't check who users are). It needs a JDK; the Android SDK is only needed to build the app. On Windows, run the scripts in Git Bash.
 
 ### 8.2 Server settings (environment variables)
 
@@ -652,6 +655,7 @@ The phone and computer must be on the same Wi-Fi. The app finds the server by it
 | `SIMULATE_CROWD` | true | Whether fake buyers hold and buy seats. |
 | `FIREBASE_PROJECT_ID` | from `app/google-services.json` | Turns on real sign-in. Empty = development mode (`X-User-Id` trusted). |
 | `STAFF_EMAILS` | (none) | Comma-separated emails allowed to use the gate scanner, e.g. `STAFF_EMAILS=you@gmail.com`. |
+| `TICKET_SIGNING_KEY` | from `server/data/ticket-signing.key` | Key that signs ticket codes. Keep it secret. |
 
 Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 
@@ -659,7 +663,7 @@ Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 
 | Option | Meaning |
 |---|---|
-| `-PbookingBackend=fake` | Run with no server: the booking engine runs inside the app. |
+| `-PbookingBackend=fake` | Run with no server: the booking engine runs inside the app. Example: `./gradlew :app:installDebug -PbookingBackend=fake`. |
 
 ### 8.4 Server URLs
 
