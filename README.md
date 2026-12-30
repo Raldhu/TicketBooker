@@ -2,7 +2,9 @@
 
 # TicketBooker
 
-**Book stadium seats in 3D.** Pick an event, see the stadium from above, tap a stand for its prices and free seats, zoom in, check the view from any seat, hold seats in a basket, pay (test mode) and get a ticket with a QR code. Android app (Jetpack Compose + SceneView) with a Kotlin/Ktor backend.
+**Book stadium seats in 3D.** Pick an event, see the stadium from above, tap a stand for its prices and free seats, zoom in, check the view from any seat, hold seats in a basket, pay (test mode) and get a ticket with a QR code. Android app (Jetpack Compose + SceneView) and website (React + Three.js) with a Kotlin/Ktor backend.
+
+**[Try it in your browser](https://ticketbooker-y7uj.onrender.com)**, without installing anything. The first visit can take about a minute, because the free server sleeps when nobody uses it.
 
 <p align="center">
   <img src="docs/media/demo.gif" alt="Opening an event, choosing a stand, sliding along it and checking the view from a seat" width="270">
@@ -69,7 +71,7 @@ Friends on the same Wi-Fi can install the app too and book from the same seats. 
 
 ## For developers
 
-**Stack:** Kotlin · Jetpack Compose · SceneView/Filament · Ktor · SQLite · Firebase Authentication
+**Stack:** Kotlin · Jetpack Compose · SceneView/Filament · React · TypeScript · Three.js · Ktor · SQLite · Firebase Authentication
 
 ```bash
 ./scripts/start-server.sh             # start the server in the background
