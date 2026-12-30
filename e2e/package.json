@@ -1,0 +1,24 @@
+{
+  "name": "ticketbooker-e2e",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:site": "node build-site.mjs",
+    "build:server": "cd .. && ./gradlew :server:testClasses",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build:site && npm run build:server",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/pngjs": "^6.0.5",
+    "firebase-tools": "^16.0.1",
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0",
+    "typescript": "^6.0.3"
+  }
+}

@@ -341,7 +341,7 @@ TB1|TB-1217-18|ev-clasico-20261217|1|9f1c2e...
 - **Transfer** → type the other person's **email address** → `POST /me/tickets/{ref}/transfer`. The server looks the email up in its `users` table, so the person must have signed in to the app at least once (with a verified email); otherwise the answer is "No TicketBooker account uses this email".
 - Same rules as cancelling, plus the recipient can't be you or blank.
 - What changes: the booking's owner (in `bookings` and `booked_seats`), the ticket's **issue number** (+1) and `transferredFrom`. The seats turn blue ("yours") on the new owner's phone.
-- Because the issue number is part of the signed code, **the sender's old code stops working**: it scans as OLD COPY. This prevents "sell the ticket, keep a screenshot, get in first".
+- Because the issue number is part of the signed code, **the sender's old code stops working**: it scans as OLD COPY. This prevents "sell the ticket, keep a screenshot, get in first". For the same reason the answer to a transfer leaves out the new code: only the new owner gets it, from `GET /me/tickets`.
 - `transferredFrom` records the sender's email, so the receiver sees "Sent to you by ...".
 
 ### 4.12 Stadium models saved on the phone
@@ -367,6 +367,7 @@ To make the map feel alive, `FakeBookingApi.startCrowd` acts as other buyers:
 - **Server** (`webSocket("/seats/live")` in `BookingRoutes`): on connect it sends a full snapshot of the event's seat claims, then only the **differences** (`diff`) as they happen. It hides other users' hold IDs (`visibleTo`), so one phone can't release another's hold.
 - **App** (`RemoteBookingApi.startFeed`): applies each message to a `StateFlow` of claims. If the connection drops, it shows "Reconnecting..." and retries with a growing delay.
 - `VenueViewModel.seatStatuses` turns claims into colours. The 3D seats and mini map redraw from that.
+- **The website** can't send a sign-in header when it opens a WebSocket (browsers don't allow it), so it sends a `SeatFeedHello` as its first message. `socketUser` checks it exactly like the header, and closes the connection if it's missing, invalid or takes over 10 seconds.
 
 ### 4.15 Saving bookings: the database
 
@@ -530,6 +531,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 |---|---|
 | `server/Application.kt` | **Starts the server.** Reads settings from environment variables (`PORT`, `DB_PATH`, `HOLD_TTL_SECONDS`, `SIMULATE_CROWD`, `TICKET_SIGNING_KEY`, `FIREBASE_PROJECT_ID`, `STAFF_EMAILS`), opens the database, loads or creates the ticket signing key (`signingKey`), creates the `FakeBookingApi` engine with it, picks the sign-in checker (`authenticator()`: Firebase, or development mode when no project is set), and starts Ktor on all network interfaces. `module()` installs JSON, WebSockets (with pings so dead connections are noticed), request logging and error handling (not signed in → 401, bad input → 400). |
 | `server/BookingRoutes.kt` | **Every URL the server answers** (listed in 8.4). Works out the caller with `user()` (the configured `Authenticator`, see "Users and sign-in" in Part 3), records them in the users table, and answers `GET /me` and `POST /me/claim-device`. Transfers look up the recipient's email; the gate checks staff. Checks seat IDs exist in the event's venue (`seatIdsByVenue`), refuses holds on started events (410), builds and caches stadium models (with ETags, answering 304 when unchanged), handles ticket cancel, transfer and the gate scan, runs the live seat WebSocket (snapshot then differences, hiding other users' hold IDs), and maps engine results to HTTP codes (201 created, 409 seat taken, 404 not found, 403 not your hold, 410 event started or hold gone, 422 bad request data, ...). |
+| `server/WebRoutes.kt` | **Serves the website** at the same address as the API: its files compressed and kept by browsers, and its one page for every other address. |
 | `server/auth/Auth.kt` | **Who is calling.** `Authenticator` interface; `FirebaseAuthenticator` checks Firebase ID tokens (signature with Google's public keys from `googleKeys()`, issuer, audience, expiry) with the `java-jwt` and `jwks-rsa` libraries, trusts the email only if `email_verified`, and decides staff from `STAFF_EMAILS`; `DevAuthenticator` trusts `X-User-Id` (tests, development). |
 | `server/auth/UserDirectory.kt` | `UserDirectory`: remembers users (uid, verified email) so tickets can be sent by email. `InMemoryUserDirectory` for tests; the real one is the database. |
 | `server/db/SqliteBookingStore.kt` | **The database.** Opens SQLite in WAL mode, runs migrations (`migrate`), loads everything on start (`load`), and writes changes: `saveHold`, `deleteHold`, `book` (booking + seats + payment in one transaction), `savePayment`, `saveNextId`, `updateTicket` (new owner or scanned-in time), `cancel` (cancelled ticket + freed seats + refunded payment in one transaction). Also the `users` table (migration 3): `remember` and `uidForEmail`. Small helpers `transaction`, `update` and `query` keep the SQL code short. |
@@ -614,6 +616,8 @@ Run all 114 with `./gradlew test`. They run on the computer in seconds; no phone
 | `shared/.../payments/PaymentsTest.kt` | Card checks (Luhn, expiry, CVC), brands, every test card's outcome, safe retries. |
 | `shared/.../model3d/GlbTest.kt` | Generated stadium and seat models are valid .glb files; imported venues load; a seat block is one draw call and detail adds triangles. |
 | `server/.../server/BookingRoutesTest.kt` | The real HTTP routes and WebSocket: holds, conflicts, payments, errors, cancel, transfer, gate scans, model ETags (304), venues (Wembley has 16 stands; Eden Gardens arrives as cricket blocks). |
+| `server/.../server/WebRoutesTest.kt` | The website is served next to the API, and neither gets in the other's way. |
+| `server/.../server/E2eServer.kt` | Not a test: the server that the browser tests in `e2e/` run against. |
 | `server/.../server/db/PersistenceTest.kt` | Bookings, holds, payments, cancellations, transfers and gate scans survive a server restart; retried payments after a restart aren't charged twice. |
 | `shared/.../tickets/TicketLifecycleTest.kt` | Codes verify, and fail if edited, signed with another key or in the old format. A ticket admits once. Cancelling refunds and frees the seats. Transferring moves ownership and turns the old code into an old copy. Used tickets can't be changed. |
 | `server/.../osm/StadiumAnalysisTest.kt` | The importer's analysis on sample map shapes: the stadium's own field chosen, sides measured, stands produced; football told from cricket, and a cricket ground measured all the way round. |
@@ -656,6 +660,8 @@ To run the server on another computer, copy the project there, plus `app/google-
 | `FIREBASE_PROJECT_ID` | from `app/google-services.json` | Turns on real sign-in. Empty = development mode (`X-User-Id` trusted). |
 | `STAFF_EMAILS` | (none) | Comma-separated emails allowed to use the gate scanner, e.g. `STAFF_EMAILS=you@gmail.com`. |
 | `TICKET_SIGNING_KEY` | from `server/data/ticket-signing.key` | Key that signs ticket codes. Keep it secret. |
+| `WEB_DIR` | (none) | The built website (`web/dist`) to serve next to the API. The Docker image sets it. |
+| `REQUIRE_SIGN_IN` | false | `true`: don't start in development mode. The Docker image sets it, because that's what goes on the internet. |
 
 Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 
@@ -688,7 +694,7 @@ Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 | `POST /me/claim-device` | Move tickets bought under this phone's old device ID into your account (once). |
 | `GET /me/tickets` | Your tickets, each with its signed code. |
 | `POST /me/tickets/{ref}/cancel` | Cancel and refund a booking. |
-| `POST /me/tickets/{ref}/transfer` | Give a ticket to another user (body: `toUserId`, an email address or a user ID). |
+| `POST /me/tickets/{ref}/transfer` | Give a ticket to another user (body: `toUserId`, their email address; a user ID only on a server without sign-in). |
 | `POST /gate/scan` | Check a scanned code (body: `code`) and mark it used if valid. Staff only. |
 
 Every call except the public reads needs `Authorization: Bearer <Firebase ID token>` (or `X-User-Id` in development mode); otherwise 401.
@@ -883,7 +889,7 @@ Grouped from "needed before any real user" to "needed for very large events". Ea
 
 1. **Login: done** (Google and email/password with Firebase; see "Users and sign-in"). Still to add: limits per person (for example 6 tickets per account per event), account deletion, and staff roles kept in a database instead of `STAFF_EMAILS`.
 2. **Real payments.** A provider such as Stripe or Razorpay. The flow already matches theirs (server-side pricing, card tokens, 3-D Secure step, safe retries). Still to add: **webhooks** (the provider tells the server when a payment really completed), refunds, and handling payments that finish after the hold expired.
-3. **HTTPS and hosting.** Run the server on a cloud host with a domain name and HTTPS; remove the plain-HTTP exceptions from the app.
+3. **HTTPS and hosting.** The Docker image and [DEPLOY.md](DEPLOY.md) put the server on a cloud host with HTTPS. Still to do: remove the plain-HTTP exceptions from the app.
 4. **Gate: done** (signed codes, scanner, staff only). A rotating or time-based code would also stop live screenshots being passed around.
 5. **Refund rules.** Cancel, refund and transfer are done (4.10, 4.11); real ones need deadlines, fees and the provider's asynchronous refunds.
 6. **Admin panel.** A web page to create events, set prices per stand, see sales, block seats (for example for cameras), and issue refunds.
@@ -915,7 +921,7 @@ Grouped from "needed before any real user" to "needed for very large events". Ea
 ### 12.4 Needed for quality and growth
 
 1. **Monitoring and alerts:** logs, metrics (requests, errors, hold-to-purchase rate), tracing, alerts.
-2. **Automated builds and releases (CI/CD):** run the tests on every change, build the app, deploy the server.
+2. **Automated builds and releases (CI/CD):** GitHub Actions runs the tests on every change (`.github/workflows/ci.yml`), and Render puts `main` online. Still to do: build and release the app.
 3. **Phone performance tiers:** fewer details on weak phones, and seat blocks drawn only when visible.
 4. **Saved downloads:** done for stadium models (4.12); venue layouts could be saved the same way, so events open fully offline.
 5. **Notifications:** booking confirmations by email, reminders before kick-off.

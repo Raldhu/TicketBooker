@@ -5,6 +5,7 @@ import com.auth0.jwk.JwkProviderBuilder
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.auth0.jwt.exceptions.JWTVerificationException
+import com.auth0.jwt.interfaces.DecodedJWT
 import com.auth0.jwt.interfaces.RSAKeyProvider
 import com.ticket.booker3d.api.Wire
 import io.ktor.http.Headers
@@ -48,7 +49,7 @@ object DevAuthenticator : Authenticator {
  * checking only uses public keys.
  */
 class FirebaseAuthenticator(
-    private val projectId: String,
+    val projectId: String,
     private val staffEmails: Set<String> = emptySet(),
     keys: JwkProvider = googleKeys(),
 ) : Authenticator {
@@ -72,21 +73,26 @@ class FirebaseAuthenticator(
         } catch (e: com.auth0.jwk.JwkException) {
             return null // unknown key ID, or Google's keys couldn't be fetched
         }
-        val uid = jwt.subject?.takeIf { it.isNotBlank() && it.length <= 128 } ?: return null
-        val verified = jwt.getClaim("email_verified").asBoolean() == true
-        // Email/password accounts may only be used once their email is confirmed (as the app requires).
-        val provider = jwt.getClaim("firebase").asMap()?.get("sign_in_provider") as? String
-        if (provider == "password" && !verified) return null
-        return AuthUser(
-            uid = uid,
-            email = jwt.getClaim("email").asString()?.lowercase()?.takeIf { verified },
-            name = jwt.getClaim("name").asString(),
-        )
+        return userFrom(jwt)
     }
 
     override fun isStaff(user: AuthUser) = user.email != null && user.email in staffEmails
 
     companion object {
+        /** Who a token is about; null if they may not sign in. Check that the token is genuine first. */
+        internal fun userFrom(jwt: DecodedJWT): AuthUser? {
+            val uid = jwt.subject?.takeIf { it.isNotBlank() && it.length <= 128 } ?: return null
+            val verified = jwt.getClaim("email_verified").asBoolean() == true
+            // Email/password accounts may only be used once their email is confirmed (as the app requires).
+            val provider = jwt.getClaim("firebase").asMap()?.get("sign_in_provider") as? String
+            if (provider == "password" && !verified) return null
+            return AuthUser(
+                uid = uid,
+                email = jwt.getClaim("email").asString()?.lowercase()?.takeIf { verified },
+                name = jwt.getClaim("name").asString(),
+            )
+        }
+
         /** Google's public keys for Firebase ID tokens, as JWKS. Cached; refetched when a new key ID appears. */
         fun googleKeys(): JwkProvider =
             JwkProviderBuilder(URI("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com").toURL())

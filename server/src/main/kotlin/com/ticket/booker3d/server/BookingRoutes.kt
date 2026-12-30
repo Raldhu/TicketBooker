@@ -18,6 +18,7 @@ import com.ticket.booker3d.payments.PaymentResult
 import com.ticket.booker3d.api.ErrorResponse
 import com.ticket.booker3d.api.HoldRequest
 import com.ticket.booker3d.api.HoldResponse
+import com.ticket.booker3d.api.SeatFeedHello
 import com.ticket.booker3d.api.SeatFeedMessage
 import com.ticket.booker3d.api.Wire
 import com.ticket.booker3d.data.DemoData
@@ -30,8 +31,10 @@ import com.ticket.booker3d.data.VenueBuilder
 import com.ticket.booker3d.model.Event
 import com.ticket.booker3d.model3d.StadiumModelBuilder
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headers
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
@@ -43,8 +46,15 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.sendSerialized
 import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.readText
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
 
 class MissingUserException : RuntimeException()
 
@@ -52,13 +62,37 @@ internal val AuthKey = io.ktor.util.AttributeKey<Authenticator>("authenticator")
 internal val UsersKey = io.ktor.util.AttributeKey<UserDirectory>("users")
 
 /** The signed-in caller (verified Firebase token, or X-User-Id in development mode); 401 if none. */
-private fun ApplicationCall.user(): AuthUser {
-    val user = application.attributes[AuthKey].authenticate(request.headers) ?: throw MissingUserException()
-    application.attributes[UsersKey].remember(user)
-    return user
-}
+private fun ApplicationCall.user(): AuthUser = userFrom(request.headers) ?: throw MissingUserException()
+
+/** Checks the sign-in in [headers] and records the user; null if there's none, or it isn't valid. */
+private fun ApplicationCall.userFrom(headers: Headers): AuthUser? =
+    application.attributes[AuthKey].authenticate(headers)?.also { application.attributes[UsersKey].remember(it) }
 
 private fun ApplicationCall.userId(): String = user().uid
+
+/** How long a browser has to say who it is after opening the live feed. */
+private const val HELLO_TIMEOUT_MILLIS = 10_000L
+
+/**
+ * The caller of a WebSocket. The Android app signs in with a header, like any other request. Browsers
+ * can't set headers on a WebSocket, so they send a [SeatFeedHello] first; it's checked the same way.
+ * (Not in the URL: addresses end up in logs.) Null if they don't, or it isn't valid.
+ */
+private suspend fun DefaultWebSocketServerSession.socketUser(): AuthUser? {
+    call.userFrom(call.request.headers)?.let { return it }
+    val frame = withTimeoutOrNull(HELLO_TIMEOUT_MILLIS) { incoming.receiveCatching().getOrNull() } as? Frame.Text ?: return null
+    val hello = try {
+        Wire.json.decodeFromString<SeatFeedHello>(frame.readText())
+    } catch (e: SerializationException) {
+        return null
+    }
+    return call.userFrom(
+        headers {
+            hello.token?.let { append(HttpHeaders.Authorization, "Bearer $it") }
+            hello.userId?.let { append(Wire.USER_HEADER, it) }
+        },
+    )
+}
 
 private val seatIdsByVenue: Map<String, Set<String>> = DemoData.venues.associate { v ->
     v.id to v.stands.flatMapTo(HashSet()) { s -> s.seats.map { it.id } }
@@ -146,7 +180,8 @@ fun Application.bookingRoutes(engine: FakeBookingApi, info: ServerInfo) = routin
 
             // Live feed: a snapshot, then a delta whenever any seat changes.
             webSocket("/seats/live") {
-                val user = call.userId()
+                val user = socketUser()?.uid
+                    ?: return@webSocket close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "NOT_SIGNED_IN"))
                 val event = DemoData.event(call.parameters["eventId"].orEmpty()) ?: return@webSocket
                 var previous: Map<String, SeatClaim>? = null
                 engine.seatClaims(event.id).collect { current ->
@@ -317,17 +352,22 @@ fun Application.bookingRoutes(engine: FakeBookingApi, info: ServerInfo) = routin
         post("/{ref}/transfer") {
             val user = call.user()
             val to = call.receive<TransferRequest>().toUserId.trim()
-            // An email is looked up among people who've signed in; anything else is taken as a user ID.
-            val toUid = if ('@' in to) {
-                call.application.attributes[UsersKey].uidForEmail(to) ?: run {
-                    call.respond(
-                        HttpStatusCode.UnprocessableEntity,
-                        ErrorResponse("BAD_RECIPIENT", "No TicketBooker account uses $to. Ask them to sign in to the app once, then try again."),
-                    )
-                    return@post
-                }
-            } else to
-            call.respondAction(engine.transferTicketAs(call.parameters["ref"].orEmpty(), user.uid, toUid, fromLabel = user.email ?: user.uid))
+            // Accounts are found by email. User IDs only count in development mode, where there are no
+            // emails: with sign-in, anything else is a typo, and the ticket would go to nobody.
+            val toUid = when {
+                '@' in to -> call.application.attributes[UsersKey].uidForEmail(to)
+                call.application.attributes[AuthKey] is DevAuthenticator -> to
+                else -> null
+            }
+            if (toUid == null) {
+                val message = if ('@' in to) "No TicketBooker account uses $to. Ask them to sign in once, then try again."
+                else "Enter the email address they sign in to TicketBooker with."
+                call.respond(HttpStatusCode.UnprocessableEntity, ErrorResponse("BAD_RECIPIENT", message))
+                return@post
+            }
+            val result = engine.transferTicketAs(call.parameters["ref"].orEmpty(), user.uid, toUid, fromLabel = user.email ?: user.uid)
+            // The new code is for the new owner only: with it, the sender could still get in first.
+            call.respondAction(if (result is TicketActionResult.Done) result.copy(ticket = result.ticket.copy(qr = null)) else result)
         }
     }
 

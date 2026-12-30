@@ -40,6 +40,20 @@ dependencies {
     testImplementation(libs.kotlin.test.junit)
 }
 
+// WebSeatFixtureTest compares this file with the seats Kotlin generates: rerun when it changes.
+tasks.test {
+    inputs.files(rootProject.file("web/src/venue/__fixtures__/seats.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// The server the browser tests run against; see e2e/README.md.
+tasks.register<JavaExec>("e2eServer") {
+    group = "verification"
+    description = "Runs the server for the browser tests in e2e/, which start it themselves."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.ticket.booker3d.server.E2eServerKt")
+    systemProperty("webDir", rootProject.file("e2e/.web").path)
+}
+
 // Imports a real stadium from OpenStreetMap: ./scripts/import-osm-stadium.sh --name "Wembley Stadium"
 tasks.register<JavaExec>("importOsmStadium") {
     group = "application"

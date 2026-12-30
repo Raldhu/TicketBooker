@@ -15,6 +15,7 @@ import com.ticket.booker3d.api.ErrorResponse
 import com.ticket.booker3d.api.HoldRequest
 import com.ticket.booker3d.data.Ticket
 import com.ticket.booker3d.api.HoldResponse
+import com.ticket.booker3d.api.SeatFeedHello
 import com.ticket.booker3d.api.SeatFeedMessage
 import com.ticket.booker3d.api.Wire
 import com.ticket.booker3d.data.DemoData
@@ -25,6 +26,7 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.receiveDeserialized
+import io.ktor.client.plugins.websocket.sendSerialized
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -39,6 +41,8 @@ import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.Frame
 import kotlinx.coroutines.delay
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -256,6 +260,27 @@ class BookingRoutesTest {
         }
     }
 
+    /** Browsers can't set headers on a WebSocket, so the web app says who it is in its first message. */
+    @Test
+    fun liveFeed_browserSignsInWithFirstMessage() = test { client ->
+        client.hold("alice")
+        client.webSocket("/events/${event.id}/seats/live") {
+            sendSerialized(SeatFeedHello(userId = "alice"))
+            val snapshot = assertIs<SeatFeedMessage.Snapshot>(receiveDeserialized<SeatFeedMessage>())
+            assertEquals("alice", snapshot.claims[seatId]!!.userId) // her own seat, so it was her who signed in
+        }
+    }
+
+    @Test
+    fun liveFeed_withoutSignInIsClosed() = test { client ->
+        for (hello in listOf("{}", "not json")) {
+            client.webSocket("/events/${event.id}/seats/live") {
+                send(Frame.Text(hello))
+                assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, closeReason.await()!!.code, hello)
+            }
+        }
+    }
+
     @Test
     fun ticketRoutes_transferCancelScan_andModelVersionCheck() = test { client ->
         suspend fun buy(user: String, seat: String): Ticket {
@@ -281,10 +306,12 @@ class BookingRoutesTest {
             header(Wire.USER_HEADER, "alice"); contentType(ContentType.Application.Json)
             setBody(com.ticket.booker3d.api.TransferRequest("bob"))
         }.body<Ticket>()
-        assertEquals("alice", client.get("/me/tickets") { header(Wire.USER_HEADER, "bob") }.body<List<Ticket>>().single().transferredFrom)
+        assertNull(moved.qr) // the sender doesn't get to see the new code
+        val received = client.get("/me/tickets") { header(Wire.USER_HEADER, "bob") }.body<List<Ticket>>().single()
+        assertEquals("alice", received.transferredFrom)
         assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.OLD_COPY, scan(a.qr!!).verdict)
-        assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.ADMIT, scan(moved.qr!!).verdict)
-        assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.ALREADY_USED, scan(moved.qr!!).verdict)
+        assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.ADMIT, scan(received.qr!!).verdict)
+        assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.ALREADY_USED, scan(received.qr!!).verdict)
 
         // Cancel: refunded, seat free again; twice is a conflict.
         val cancelled = client.post("/me/tickets/${b.bookingRef}/cancel") { header(Wire.USER_HEADER, "alice") }

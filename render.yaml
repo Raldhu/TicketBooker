@@ -1,0 +1,19 @@
+# Puts TicketBooker online with Render (render.com): New > Blueprint, then this repository.
+# Steps, and what the free plan can't do: docs/DEPLOY.md
+services:
+  - type: web
+    name: ticketbooker
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass # after a push to main, once GitHub's checks are green
+    envVars:
+      # Render asks for these two; both are in the Firebase console under Project settings.
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
+      # Kick-off times in the event schedule are in this time zone. Visitors see them in their own.
+      - key: TZ
+        value: Asia/Kolkata

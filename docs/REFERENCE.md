@@ -85,6 +85,8 @@ What the phone refuses before anything is sent:
 | `FIREBASE_PROJECT_ID` | read from `app/google-services.json` | Turns on real sign-in; empty means development mode |
 | `STAFF_EMAILS` | (none) | Comma-separated emails allowed to use the gate scanner |
 | `TICKET_SIGNING_KEY` | (from `server/data/ticket-signing.key`) | Hex key that signs ticket codes; created on first start if missing. Keep it secret |
+| `WEB_DIR` | (none) | The built website (`web/dist`) to serve next to the API. The Docker image sets it. |
+| `REQUIRE_SIGN_IN` | false | `true`: don't start in development mode. The Docker image sets it, because that's what goes on the internet. |
 
 Example: `HOLD_TTL_SECONDS=20 SIMULATE_CROWD=false ./scripts/start-server.sh` makes expiry easy to test.
 
@@ -265,7 +267,7 @@ Every request carries a Firebase ID token (or `X-User-Id` in development mode). 
 | Method and path | Body | Responses |
 |---|---|---|
 | `GET /health` | | 200 |
-| `GET /server-info` | | `{id, name, port}`: which computer this is |
+| `GET /server-info` | | `{id, name, port, firebaseProject}`: which computer this is, and whose sign-ins it accepts (null without sign-in) |
 | `GET /events` | | 200 list of events |
 | `GET /events/{eventId}` | | 200 event with its venue layout (with OSM attribution if imported), 404 |
 | `GET /venues/{venueId}` | | 200 venue layout |
@@ -281,7 +283,7 @@ Every request carries a Firebase ID token (or `X-User-Id` in development mode). 
 | `POST /payments/{paymentId}/authenticate` | `{"approve":true}` | same as confirm |
 | `GET /me/tickets` | | 200 your tickets, newest first, each with its signed `qr` |
 | `POST /me/tickets/{ref}/cancel` | | 200 cancelled ticket · 409 CANCELLED / USED / EVENT_STARTED · 403 NOT_YOURS · 404 |
-| `POST /me/tickets/{ref}/transfer` | `{"toUserId":"…"}` | 200 ticket as the new owner has it · 422 BAD_RECIPIENT · 409 · 403 · 404 |
+| `POST /me/tickets/{ref}/transfer` | `{"toUserId":"…"}` | 200 ticket as the new owner has it, without its `qr`. `toUserId` is an email address (a user ID only without sign-in) · 422 BAD_RECIPIENT · 409 · 403 · 404 |
 | `POST /gate/scan` | `{"code":"TB1|…"}` | 200 `ScanResult` (verdict, message, ticket) |
 
 The full contract is documented in `shared/.../api/WireFormat.kt`.

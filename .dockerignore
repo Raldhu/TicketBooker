@@ -1,0 +1,21 @@
+# Only what the image is built from. Above all no keys, bookings or sign-in settings.
+*
+!gradle
+!gradlew
+!settings.gradle.kts
+!build.gradle.kts
+!gradle.properties
+!shared
+!server
+!web
+**/build
+**/node_modules
+**/dist
+server/data
+server/run
+**/.env*
+**/*.key
+**/*.db*
+**/*.jks
+**/keystore.properties
+**/google-services.json

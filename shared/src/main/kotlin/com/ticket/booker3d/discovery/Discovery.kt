@@ -24,9 +24,13 @@ object Discovery {
     const val QUESTION = "TICKETBOOKER-FIND-1"
 }
 
-/** What a server says about itself. [id] stays the same when the computer's address changes. */
+/**
+ * What a server says about itself. [id] stays the same when the computer's address changes.
+ * [firebaseProject]: whose sign-ins it accepts; null in development mode. Not a secret, and a wrong
+ * one is otherwise hard to spot.
+ */
 @Serializable
-data class ServerInfo(val id: String, val name: String, val port: Int)
+data class ServerInfo(val id: String, val name: String, val port: Int, val firebaseProject: String? = null)
 
 /** A server and the address it can be reached at, e.g. `http://192.168.0.113:8080`. */
 @Serializable

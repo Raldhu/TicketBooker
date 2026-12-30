@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
  *   GET    /venues/{venueId}/model.glb      -> static 3D model (model/gltf-binary, cacheable)
  *   GET    /events/{eventId}/seats          -> SeatFeedMessage.Snapshot
  *   WS     /events/{eventId}/seats/live     -> Snapshot, then a Delta for every change
+ *                                           (browsers can't set headers here: they send SeatFeedHello first)
  *   POST   /events/{eventId}/holds          HoldRequest -> 201 HoldResponse (new or grown basket)
  *                                           | 409 SEAT_UNAVAILABLE (seatIds) | 422 TOO_MANY_SEATS (max)
  *   GET    /events/{eventId}/holds/active   -> 200 HoldResponse | 204
@@ -179,7 +180,7 @@ data class AuthenticateRequest(val approve: Boolean)
 @Serializable
 data class PaymentResponse(val payment: PaymentIntent, val ticket: Ticket? = null)
 
-/** [toUserId] is a user ID, or an email address of someone who has signed in before. */
+/** [toUserId] is the email address of someone who has signed in before; a user ID only on a server without sign-in. */
 @Serializable
 data class TransferRequest(val toUserId: String)
 
@@ -206,6 +207,14 @@ data class ErrorResponse(
     /** For TOO_MANY_SEATS: the basket limit. */
     val max: Int? = null,
 )
+
+/**
+ * The first message on the live seat feed from a client that sent no sign-in header. Browsers can't
+ * set headers on a WebSocket, so the web app says who it is here: [token] is a Firebase ID token,
+ * [userId] only counts in development mode (it stands in for [Wire.USER_HEADER]).
+ */
+@Serializable
+data class SeatFeedHello(val token: String? = null, val userId: String? = null)
 
 @Serializable
 sealed interface SeatFeedMessage {
