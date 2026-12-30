@@ -57,6 +57,8 @@ TicketBooker/
               3D model generation, payment sandbox
 ```
 
+Beside them, `web/` is the website (React and TypeScript, with its own build) and `e2e/` its browser tests. See [4.17](#417-the-website).
+
 **Why a `shared` module?** The app and server must agree exactly on things like "what does a seat ID look like" and "how is a stadium laid out". Putting that code in one place means it can't drift apart. `shared` contains no Android code and no server code, so both can use it, and it can be tested quickly on the computer.
 
 ### How the pieces talk
@@ -399,6 +401,19 @@ The server stores everything in SQLite at `server/data/bookings.db` (`SqliteBook
   - `Dugouts.liftMainSide` raises the main side's stands 2.5 m so the front rows see over the team dugouts.
   - `CornerStands.addTo` fills the four corners with angled, widening stands, with stairs and railings separating them from the side stands.
 
+### 4.17 The website
+
+The website (`web/`) does what the app does, in a browser, against the same server: the same accounts, seats and tickets. How to run it: [web/README.md](../web/README.md). How it's put online: [DEPLOY.md](DEPLOY.md).
+
+- **Same layout, written twice.** The browser can't run `shared`, so `venue/layout.ts` repeats the seat positions in TypeScript. A test compares them with positions the Kotlin code wrote out, so the two can't drift apart.
+- **The stadium** is the same `.glb` file the app loads. `scene/Stadium.tsx` draws it with Three.js (through React Three Fiber), and only when something changes.
+- **Seats and people** (`scene/SeatCrowd.ts`): seats that share a shape are drawn together, one `InstancedMesh` for each shape in each stand. When seats change, stands that look the same as before are skipped.
+- **Roofs** always show. Over seats you're choosing from they turn to glass (the app hides them there instead).
+- **Lights:** `scene/Glow.tsx` lets very bright things (floodlights, LED boards) spill light. It's off where you choose a seat: yellow light on a booked (red) seat would make it look held (orange).
+- **Live seats** (`api/seatFeed.ts`): a snapshot, then changes, as in [4.14](#414-live-updates-over-the-websocket). A dropped connection is retried after 1 second, then more slowly, up to 15 seconds.
+- **State:** Redux Toolkit. RTK Query (`api/bookingApi.ts`) talks to the server; `booking/bookingSlice.ts` holds the basket and checkout.
+- **Tickets offline:** a service worker (`offline/sw.js`) keeps the site itself, and `tickets/savedTickets.ts` keeps the last ticket list until you sign out.
+
 ---
 
 ## Part 5: One booking, start to finish
@@ -676,7 +691,7 @@ Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 | Method and path | What it does |
 |---|---|
 | `GET /health` | "Is the server up?" |
-| `GET /server-info` | Which computer this is (ID, name, port). The app checks it before connecting. |
+| `GET /server-info` | Which computer this is (ID, name, port), and the Firebase project whose sign-ins it accepts. The app checks it before connecting; the website uses it to say what's wrong when a sign-in is refused. |
 | `GET /events` | Upcoming events. |
 | `GET /events/{id}` | One event. |
 | `GET /venues/{id}` | A venue's layout (no seats). |
