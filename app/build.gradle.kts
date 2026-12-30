@@ -21,13 +21,16 @@ android {
         // 36, not 37: Android 17 blocks apps targeting 37 from the local network (where the server is)
         // unless the user grants a permission. Apps targeting 36 can reach it without asking.
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         // Booking backend: "remote" (the Ktor server in :server) or "fake" (in-process, no server needed).
-        // The server's address isn't set here: the app finds the server on the Wi-Fi (ServerFinder).
+        // The app looks for a server on the Wi-Fi first (ServerFinder), then uses the online one.
         val backend = (project.findProperty("bookingBackend") as String?) ?: "remote"
         buildConfigField("String", "BOOKING_BACKEND", "\"$backend\"")
+        // -PonlineServer= (empty) builds an app that only looks on the Wi-Fi.
+        val onlineServer = (project.findProperty("onlineServer") as String?) ?: "https://ticketbooker-y7uj.onrender.com"
+        buildConfigField("String", "ONLINE_SERVER", "\"$onlineServer\"")
 
         // Firebase login settings, read from app/google-services.json (not committed). Without that
         // file the app still builds and runs, without sign-in (each install gets a random user ID).

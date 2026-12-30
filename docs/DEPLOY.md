@@ -19,7 +19,7 @@ From then on, every push to `main` that passes the checks goes online by itself.
 
 **The gate scanner:** add an environment variable `STAFF_EMAILS` in Render with the accounts that may scan, separated by commas.
 
-**The Android app** can use this server too: type its address, with `https://`, where the app asks for the server.
+**The Android app** (1.1 and later) uses the server at `onlineServer` in `app/build.gradle.kts` when there's none on the Wi-Fi. Put your own address there, or type it, with `https://`, where the app asks for the server.
 
 ## What the free plan can't do
 

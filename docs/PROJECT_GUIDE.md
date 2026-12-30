@@ -557,7 +557,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 
 ### 6.5 The `app` module
 
-**Build:** `app/build.gradle.kts` — the Android app. Sets the backend (`remote` by default, or `-PbookingBackend=fake`) and writes it into `BuildConfig`. The server's address isn't built in: the app finds it (`ServerFinder`). `targetSdk` is 36 because Android 17 blocks apps targeting 37 from the local network unless the user grants a permission. Release builds are signed with the key named in `keystore.properties`. Enables Compose. Depends on `shared`, SceneView, the Ktor client and ZXing.
+**Build:** `app/build.gradle.kts` — the Android app. Sets the backend (`remote` by default, or `-PbookingBackend=fake`) and writes it into `BuildConfig`. A server on the Wi-Fi is found by the app (`ServerFinder`); only the online server's address is built in (`-PonlineServer=`). `targetSdk` is 36 because Android 17 blocks apps targeting 37 from the local network unless the user grants a permission. Release builds are signed with the key named in `keystore.properties`. Enables Compose. Depends on `shared`, SceneView, the Ktor client and ZXing.
 
 **`app/src/main/AndroidManifest.xml`:** declares the app, its activity (`MainActivity`), internet permission, and the network security config. It also lets the scanner library's camera screen follow the phone's orientation. The camera permission comes from that library and is only asked for when the gate scanner opens.
 
@@ -575,7 +575,7 @@ Paths are shortened. `app/...` means `app/src/main/java/com/ticket/booker3d/`. `
 | `EventRepository.kt` | Loads events, events with venues, and stadium models. `RemoteEventRepository` fetches from the server, builds seats on a background thread and caches venues and models in memory. Stadium models are also saved in the phone's cache folder with their ETag and only downloaded again when they change (4.12). `LocalEventRepository` uses `DemoData` directly (for the fake backend). Turns network failures into a clear "Can't reach the server". |
 | `Account.kt` | **Sign-in.** Starts Firebase from the values in `BuildConfig` (taken from `google-services.json` at build time), and offers `signInWithGoogle` (Credential Manager), `signInWithEmail`, `signUp` (sets the name, sends the confirmation link, signs out again), `resendConfirmation`, `sendPasswordReset`, `token()` and `signOut`. Only accounts with a confirmed email count as signed in (`usable`). `user` is a StateFlow the app watches. Firebase errors become plain messages ("Wrong email or password."). |
 | `RemoteBookingApi.kt` | The **network version of `BookingApi`.** Each function becomes an HTTP call (the client adds `Authorization: Bearer <token>`), and server answers become results (for example 409 → `SeatUnavailable`). `startFeed` runs the live seat WebSocket with automatic reconnect and the `isConnected` flag. `defaultClient` sets up OkHttp with timeouts, JSON and WebSockets, plus an interceptor that fetches the Firebase token before each request. `me()` and `claimDevice()` are the account calls. Payment calls share `paymentCall`; cancel and transfer share `ticketAction`; `scanTicket` calls the gate. |
-| `ServerFinder.kt` | **Finds the server.** Uses the remembered server if it still answers, or finds it at its new address; otherwise the only one on the Wi-Fi; with none or several, asks the user. Also checks typed addresses. `state` drives the server page and `baseUrl` is where requests go. |
+| `ServerFinder.kt` | **Finds the server.** Uses the remembered server if it still answers, or finds it at its new address; otherwise the only one on the Wi-Fi; with none, the online server, waiting up to 90 seconds for it to wake up; with several, asks the user. Also checks typed addresses. `state` drives the server page and `baseUrl` is where requests go. |
 | `TicketStore.kt` | Saves tickets to `files/tickets.json` and reads them back (writes go to a temporary file first, then replace the old one, so a crash can't leave half a file). |
 
 #### `render/` — the 3D view
@@ -641,7 +641,7 @@ Run all 114 with `./gradlew test`. They run on the computer in seconds; no phone
 | `app/.../ui/VenueViewModelTest.kt` | The stadium screen logic with the fake backend: modes, back button, holding, basket, timer, checkout steps, declines, verify, expiry during checkout. |
 | `app/.../ui/EventTimeTest.kt` | "Today / Tomorrow" labels, IST naming and countdowns. |
 | `shared/.../discovery/DiscoveryTest.kt` | A phone finds a running server at the address it answered from; no server gives an empty list; other messages are ignored. |
-| `app/.../data/ServerFinderTest.kt` | One server is used without asking, several are offered; the choice is remembered and followed to a new address; another computer can take over; USB and typed addresses. |
+| `app/.../data/ServerFinderTest.kt` | One server is used without asking, several are offered; the choice is remembered and followed to a new address; another computer can take over; USB and typed addresses; the online server when there's no computer. |
 | `app/.../data/RemoteUrlTest.kt` | The live seat connection goes to the right address and port. |
 | `app/.../ui/EventSearchTest.kt` | Search ignores case, accents and word order. |
 | `ExampleUnitTest.kt`, `ExampleInstrumentedTest.kt` | Android Studio's template examples. |
@@ -673,6 +673,7 @@ To run the server on another computer, copy the project there, plus `app/google-
 | `HOLD_TTL_SECONDS` | 120 | How long a hold lasts. |
 | `SIMULATE_CROWD` | true | Whether fake buyers hold and buy seats. |
 | `FIREBASE_PROJECT_ID` | from `app/google-services.json` | Turns on real sign-in. Empty = development mode (`X-User-Id` trusted). |
+| `SERVER_ID` | made once, kept next to the database | How phones recognise this server. Set it on a host without a disk, where the file is lost. |
 | `STAFF_EMAILS` | (none) | Comma-separated emails allowed to use the gate scanner, e.g. `STAFF_EMAILS=you@gmail.com`. |
 | `TICKET_SIGNING_KEY` | from `server/data/ticket-signing.key` | Key that signs ticket codes. Keep it secret. |
 | `WEB_DIR` | (none) | The built website (`web/dist`) to serve next to the API. The Docker image sets it. |
@@ -684,6 +685,7 @@ Example: `HOLD_TTL_SECONDS=30 SIMULATE_CROWD=false ./scripts/start-server.sh`.
 
 | Option | Meaning |
 |---|---|
+| `-PonlineServer=https://…` | The server used when there's none on the Wi-Fi. Empty (`-PonlineServer=`): only look on the Wi-Fi. |
 | `-PbookingBackend=fake` | Run with no server: the booking engine runs inside the app. Example: `./gradlew :app:installDebug -PbookingBackend=fake`. |
 
 ### 8.4 Server URLs

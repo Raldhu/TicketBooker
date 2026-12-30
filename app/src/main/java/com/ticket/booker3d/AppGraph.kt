@@ -47,12 +47,13 @@ object AppGraph {
     private val useFake = BuildConfig.BOOKING_BACKEND == "fake"
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Finds the computer running the server on this Wi-Fi. */
+    /** Finds the computer running the server on this Wi-Fi, or else uses the online server. */
     val servers: ServerFinder by lazy {
         val usb = "http://127.0.0.1:8080" // with `adb reverse tcp:8080 tcp:8080`
         val emulatorHost = "http://10.0.2.2:8080"
         val isEmulator = android.os.Build.HARDWARE == "ranchu"
-        ServerFinder(java.io.File(filesDir, "server.json"), if (isEmulator) listOf(emulatorHost, usb) else listOf(usb))
+        ServerFinder(java.io.File(filesDir, "server.json"), if (isEmulator) listOf(emulatorHost, usb) else listOf(usb),
+            online = BuildConfig.ONLINE_SERVER.ifEmpty { null })
     }
 
     private var connecting = false
@@ -66,6 +67,9 @@ object AppGraph {
 
     /** Lets the user pick a server; the app shows the server page meanwhile. */
     fun changeServer() { appScope.launch { servers.search() } }
+
+    /** Outlives the server page, which goes away while the online server wakes up. */
+    fun chooseServer(server: com.ticket.booker3d.discovery.FoundServer) { appScope.launch { servers.choose(server) } }
 
     /** One HTTP client (connection pool, WebSockets) for the whole app. */
     private val httpClient by lazy {

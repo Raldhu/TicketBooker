@@ -17,12 +17,19 @@ class ServerFinderTest {
     private val desktop = FoundServer("desktop", "Desktop", "http://192.168.0.20:8080")
 
     /** A finder on a network where [online] servers run. Every finder in a test shares the saved file, like app restarts. */
-    private fun finder(vararg online: FoundServer, broadcastWorks: Boolean = true, fallbacks: List<String> = emptyList()) = ServerFinder(
+    private fun finder(vararg online: FoundServer, broadcastWorks: Boolean = true, fallbacks: List<String> = emptyList(), internet: FoundServer? = null) = ServerFinder(
         savedFile = java.io.File(folder.root, "server.json"),
         fallbacks = fallbacks,
         discover = { if (broadcastWorks) online.toList() else emptyList() },
-        ask = { url -> online.firstOrNull { it.url == url } },
+        online = internetUrl,
+        ask = { url -> online.firstOrNull { it.url == url } }, // the online server is asleep: no answer in time
+        wake = { url -> internet?.takeIf { it.url == url } },
     )
+
+    private val internetUrl = "https://tickets.example.com:443"
+    private val internet = FoundServer("id-1", "Online server", internetUrl)
+    /** How it's offered in a list. */
+    private val onlineChoice = FoundServer("online", "Online server", internetUrl)
 
     private fun ServerFinder.connected() = (state.value as? ServerState.Connected)?.server
 
@@ -38,7 +45,7 @@ class ServerFinderTest {
     fun `with several servers the user picks, and the choice is remembered`() = runBlocking {
         val first = finder(laptop, desktop)
         first.connect()
-        assertEquals(ServerState.Choose(listOf(laptop, desktop)), first.state.value)
+        assertEquals(ServerState.Choose(listOf(laptop, desktop, onlineChoice)), first.state.value)
         first.use(desktop)
         val restarted = finder(laptop, desktop)
         restarted.connect()
@@ -78,7 +85,7 @@ class ServerFinderTest {
         assertEquals(usb, overUsb.connected())
         val nobody = finder(fallbacks = listOf(usb.url))
         nobody.connect()
-        assertEquals(ServerState.Choose(emptyList()), nobody.state.value)
+        assertEquals(ServerState.Choose(listOf(onlineChoice)), nobody.state.value)
     }
 
     @Test
@@ -87,6 +94,34 @@ class ServerFinderTest {
         assertFalse(finder.connectTo("192.168.0.99"))
         assertTrue(finder.connectTo(" 192.168.0.10 "))
         assertEquals(laptop, finder.connected())
+    }
+
+    @Test
+    fun `with no computer around, the online server is used, even after its ID changed`() = runBlocking {
+        val first = finder(internet = internet)
+        first.connect()
+        assertEquals(internet, first.connected())
+        val restarted = finder(laptop, internet = internet.copy(id = "id-2"))
+        restarted.connect()
+        assertEquals("id-2", restarted.connected()?.id)
+    }
+
+    @Test
+    fun `a computer on the Wi-Fi comes before the online server`() = runBlocking {
+        val finder = finder(laptop, internet = internet)
+        finder.connect()
+        assertEquals(laptop, finder.connected())
+        finder.choose(onlineChoice)
+        assertEquals(internet, finder.connected())
+    }
+
+    @Test
+    fun `when the online server doesn't answer, the user can pick again`() = runBlocking {
+        val finder = finder()
+        finder.connect()
+        finder.choose(onlineChoice)
+        assertEquals(ServerState.Choose(listOf(onlineChoice)), finder.state.value)
+        assertFalse(finder.connectTo(internetUrl))
     }
 
     @Test

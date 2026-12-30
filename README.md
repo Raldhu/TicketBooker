@@ -32,7 +32,7 @@
 
 ## Download and use the app
 
-You need an Android phone (Android 7 or later) and a computer on the **same Wi-Fi**. The computer runs the booking server; the app doesn't work without one.
+You need an Android phone (Android 7 or later). The app looks for a booking server on your Wi-Fi, and uses the one online if there's none. The first connection can take about a minute, because the online server sleeps when nobody uses it. (Version 1.0 only looks on the Wi-Fi.)
 
 ### 1. Install the app on your phone
 
@@ -44,7 +44,9 @@ You need an Android phone (Android 7 or later) and a computer on the **same Wi-F
 
 If it says "App not installed", uninstall any older copy of TicketBooker and try again.
 
-### 2. Start the server on your computer
+### 2. Start your own server (optional)
+
+With a server on your computer, bookings are kept and friends on the same Wi-Fi see the same seats.
 
 You need [Git](https://git-scm.com/downloads) and a [JDK](https://adoptium.net), version 17 or later. In a terminal (on Windows, use Git Bash):
 
@@ -58,7 +60,7 @@ The first start downloads what it needs and can take a few minutes. It's ready w
 
 ### 3. Book a seat
 
-1. Open TicketBooker. It finds your computer by itself. If it can't, type the address the computer printed, or see [Connecting phones](#connecting-phones).
+1. Open TicketBooker. It finds a server by itself. If it can't find your computer, type the address the computer printed, or see [Connecting phones](#connecting-phones).
 2. Create an account with your email and tap the link sent to you, or continue with Google.
 3. Pick an event, tap a stand, then tap **View seats**.
 4. Tap a seat to see the view from it, then **Hold this seat**. You can hold up to 6 seats; a timer shows how long they're yours.
