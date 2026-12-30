@@ -3,7 +3,7 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
 import { addIdentity, socketHello } from '../account/identity'
 import { followSeats, type FeedState } from './seatFeed'
 import { applyFeedMessage, type SeatStatuses } from './seatStatus'
-import type { EventDto, HoldResponse, PaymentIntent, PaymentResponse, VenueDto } from './types'
+import type { EventDto, HoldResponse, PaymentIntent, PaymentResponse, Ticket, VenueDto } from './types'
 
 /** Whether each event's live seat feed is up. Kept apart from the seats, which stay on screen when it drops. */
 export const feedSlice = createSlice({
@@ -22,6 +22,7 @@ const id = encodeURIComponent
 
 export const bookingApi = createApi({
   reducerPath: 'api',
+  tagTypes: ['Tickets'],
   baseQuery: fetchBaseQuery({
     baseUrl: `${location.origin}/`,
     prepareHeaders: async (headers, { endpoint }) => {
@@ -69,11 +70,34 @@ export const bookingApi = createApi({
     startPayment: build.mutation<PaymentIntent, string>({ query: (holdId) => ({ url: `holds/${id(holdId)}/payments`, method: 'POST' }) }),
     confirmPayment: build.mutation<PaymentResponse, { paymentId: string; cardToken: string }>({
       query: ({ paymentId, cardToken }) => ({ url: `payments/${id(paymentId)}/confirm`, method: 'POST', body: { cardToken } }),
+      invalidatesTags: ['Tickets'],
     }),
     authenticatePayment: build.mutation<PaymentResponse, { paymentId: string; approve: boolean }>({
       query: ({ paymentId, approve }) => ({ url: `payments/${id(paymentId)}/authenticate`, method: 'POST', body: { approve } }),
+      invalidatesTags: ['Tickets'],
+    }),
+
+    /** [uid] only keeps two accounts' tickets apart; the server goes by who's signed in. */
+    tickets: build.query<Ticket[], string>({ query: () => 'me/tickets', providesTags: ['Tickets'] }),
+    // Both reload the list whatever the answer: a refusal means the ticket isn't what the page thinks it
+    // is. The list is corrected first, so a ticket that's gone never shows, even if reloading fails.
+    cancelBooking: build.mutation<Ticket, { ref: string; uid: string }>({
+      query: ({ ref }) => ({ url: `me/tickets/${id(ref)}/cancel`, method: 'POST' }),
+      invalidatesTags: ['Tickets'],
+      async onQueryStarted({ ref, uid }, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({ data: undefined }))
+        if (data) dispatch(bookingApi.util.updateQueryData('tickets', uid, (all) => all.map((t) => (t.bookingRef === ref ? data : t))))
+      },
+    }),
+    transferTicket: build.mutation<Ticket, { ref: string; to: string; uid: string }>({
+      query: ({ ref, to }) => ({ url: `me/tickets/${id(ref)}/transfer`, method: 'POST', body: { toUserId: to } }),
+      invalidatesTags: ['Tickets'],
+      async onQueryStarted({ ref, uid }, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({ data: undefined }))
+        if (data) dispatch(bookingApi.util.updateQueryData('tickets', uid, (all) => all.filter((t) => t.bookingRef !== ref)))
+      },
     }),
   }),
 })
 
-export const { useEventsQuery, useEventQuery, useVenueQuery, useSeatsQuery } = bookingApi
+export const { useEventsQuery, useEventQuery, useVenueQuery, useSeatsQuery, useTicketsQuery, useCancelBookingMutation, useTransferTicketMutation } = bookingApi

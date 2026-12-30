@@ -5,6 +5,8 @@ const STYLES = {
   /** Only for paying. */
   gold: 'bg-gold text-night hover:bg-[#ffd673]',
   outline: 'border border-white/25 hover:border-electric',
+  /** For what can't be undone. */
+  danger: 'border border-coral/60 text-coral hover:border-coral hover:bg-coral/10',
 }
 
 export function Button({ look = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof STYLES }) {

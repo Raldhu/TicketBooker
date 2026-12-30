@@ -86,9 +86,25 @@ export interface PaymentIntent {
 export interface Ticket {
   bookingRef: string
   eventId: string
+  eventTitle: string
+  eventSubtitle: string
+  dateLabel: string
+  venueName: string
   seats: { seatId: string; standName: string; row: number; number: number; price: number }[]
   totalPrice: number
+  bookedAtMillis: number
   paidWith: string | null
+  /** 0 for tickets from before dates were kept. */
+  startsAtMillis: number
+  status: 'ACTIVE' | 'CANCELLED'
+  /** When the gate scanned it in. */
+  usedAtMillis: number | null
+  cancelledAtMillis: number | null
+  refundedAmount: number | null
+  /** Who sent it to you: their email, or a user ID. */
+  transferredFrom: string | null
+  /** The signed code the gate scans. A transfer changes it. */
+  qr: string | null
 }
 
 export interface PaymentResponse {

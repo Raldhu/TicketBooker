@@ -7,7 +7,7 @@ import { firebase } from './identity'
 type Page = 'sign-in' | 'sign-up' | 'inbox'
 
 /** Shown wherever an account is needed. Once signed in, whatever it stood in for appears by itself. */
-export function SignIn() {
+export function SignIn({ title = 'Sign in to pick your seats' }: { title?: string }) {
   const [page, setPage] = useState<Page>('sign-in')
   // Kept here so it isn't typed twice.
   const [email, setEmail] = useState('')
@@ -18,7 +18,7 @@ export function SignIn() {
       <Link to="/" className="mb-6 flex items-center gap-2 text-sm font-semibold text-gold">
         <img src="/icon.png" alt="" className="size-8 rounded-lg" /> TicketBooker
       </Link>
-      {page === 'sign-in' && <SignInPage {...shared} />}
+      {page === 'sign-in' && <SignInPage {...shared} title={title} />}
       {page === 'sign-up' && <SignUpPage {...shared} />}
       {page === 'inbox' && (
         <>
@@ -54,7 +54,7 @@ function useAttempt(goTo: PageProps['goTo']) {
   return { busy, error, setError, run }
 }
 
-function SignInPage({ email, onEmail, goTo }: PageProps) {
+function SignInPage({ title, email, onEmail, goTo }: PageProps & { title: string }) {
   const { busy, error, setError, run } = useAttempt(goTo)
   const [password, setPassword] = useState('')
   const [info, setInfo] = useState<string>()
@@ -72,7 +72,7 @@ function SignInPage({ email, onEmail, goTo }: PageProps) {
 
   return (
     <>
-      <Heading title="Sign in to pick your seats">It’s the same account as in the Android app, so your seats show up in both.</Heading>
+      <Heading title={title}>It’s the same account as in the Android app, so your seats and tickets show up in both.</Heading>
       <Button look="outline" disabled={busy} onClick={() => void run((f) => f.signInWithGoogle())}>Continue with Google</Button>
       <Button look="outline" className="mt-3" disabled={busy} onClick={() => void run((f) => f.signInAsGuest())}>Continue as guest</Button>
       <p className="mt-2 text-center text-sm text-text-mid">Guest bookings only show in this browser.</p>

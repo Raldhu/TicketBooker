@@ -201,6 +201,7 @@ function SeatDetails({ stand, seat, status }: { stand: Stand; seat: Seat; status
       {shown === 'AVAILABLE' && (held < MAX_SEATS
         ? <Button className="shrink-0" disabled={busy} onClick={() => void dispatch(addSeats([seat.id]))}>{held === 0 ? 'Hold this seat' : 'Add this seat'}</Button>
         : <p className="text-text-mid">Your basket is full.</p>)}
+      {shown === 'YOURS' && <Link to="/tickets" className="font-semibold text-electric hover:underline">Show my tickets</Link>}
       {inBasket && <Button look="outline" className="shrink-0" disabled={busy} onClick={() => void dispatch(removeSeat(seat.id))}>Remove from basket</Button>}
       <p className="text-sm text-text-mid">
         Drag to look around, or <Link to={`?${new URLSearchParams({ stand: stand.id })}`} className="font-semibold text-electric hover:underline">choose another seat</Link>.

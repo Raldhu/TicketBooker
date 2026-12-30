@@ -281,7 +281,7 @@ Every request carries a Firebase ID token (or `X-User-Id` in development mode). 
 | `POST /payments/{paymentId}/authenticate` | `{"approve":true}` | same as confirm |
 | `GET /me/tickets` | | 200 your tickets, newest first, each with its signed `qr` |
 | `POST /me/tickets/{ref}/cancel` | | 200 cancelled ticket · 409 CANCELLED / USED / EVENT_STARTED · 403 NOT_YOURS · 404 |
-| `POST /me/tickets/{ref}/transfer` | `{"toUserId":"…"}` | 200 ticket as the new owner has it · 422 BAD_RECIPIENT · 409 · 403 · 404 |
+| `POST /me/tickets/{ref}/transfer` | `{"toUserId":"…"}` | 200 ticket as the new owner has it, without its `qr` · 422 BAD_RECIPIENT · 409 · 403 · 404 |
 | `POST /gate/scan` | `{"code":"TB1|…"}` | 200 `ScanResult` (verdict, message, ticket) |
 
 The full contract is documented in `shared/.../api/WireFormat.kt`.

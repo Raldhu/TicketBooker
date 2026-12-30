@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
+import { Dialog } from '../components/Dialog'
 import { Button, TextButton, TextField } from '../components/ui'
 import { useAppDispatch, useAppSelector } from '../store'
+import { ticketPath } from '../tickets/ticketList'
 import type { Venue } from '../venue/layout'
 import { basketSeats, Countdown } from './Basket'
 import { closeCheckout, payWithCard, ticketShown, verifyPayment, type Checkout } from './bookingSlice'
@@ -10,8 +13,13 @@ import { cardBrand, digits, TEST_CARDS } from './testCards'
 export function CheckoutDialog({ venue }: { venue: Venue }) {
   const { checkout, hold, ticket } = useAppSelector((state) => state.booking)
   const dispatch = useAppDispatch()
+  const navigate = useNavigate()
 
   if (ticket) {
+    const openTicket = () => {
+      dispatch(ticketShown())
+      void navigate(ticketPath(ticket.bookingRef))
+    }
     return (
       <Dialog title={ticket.seats.length === 1 ? 'Your seat is booked' : `Your ${ticket.seats.length} seats are booked`} onClose={() => dispatch(ticketShown())}>
         <p className="text-text-mid">Booking reference <strong className="text-text-high">{ticket.bookingRef}</strong></p>
@@ -19,7 +27,10 @@ export function CheckoutDialog({ venue }: { venue: Venue }) {
           {ticket.seats.map((s) => <Line key={s.seatId} label={`Row ${s.row} · Seat ${s.number}`} detail={s.standName} price={s.price} />)}
         </ul>
         <p className="mb-5 text-text-mid">€{ticket.totalPrice} paid{ticket.paidWith && ` with ${ticket.paidWith}`} in test mode. Nothing was charged.</p>
-        <Button className="w-full" onClick={() => dispatch(ticketShown())}>Done</Button>
+        <div className="flex gap-3">
+          <Button className="flex-1" onClick={openTicket}>Show the ticket</Button>
+          <Button look="outline" onClick={() => dispatch(ticketShown())}>Done</Button>
+        </div>
       </Dialog>
     )
   }
@@ -127,34 +138,5 @@ function Line({ label, detail, price }: { label: string; detail: string; price: 
       </span>
       €{price}
     </li>
-  )
-}
-
-/** Without [onClose] it can't be closed for now. */
-function Dialog({ title, badge, onClose, children }: { title: string; badge?: string; onClose?: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current
-    dialog?.showModal()
-    return () => dialog?.close()
-  }, [])
-  return (
-    <dialog
-      ref={ref}
-      aria-labelledby="dialog-title"
-      onCancel={(e) => {
-        e.preventDefault() // the store decides whether it closes
-        onClose?.()
-      }}
-      // Chrome closes on a second Esc whatever onCancel says; if it still belongs on screen, open it again.
-      onClose={(e) => e.currentTarget.isConnected && e.currentTarget.showModal()}
-      className="m-auto max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-outline bg-surface p-6 text-text-high backdrop:bg-black/70"
-    >
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 id="dialog-title" className="text-xl font-bold">{title}</h2>
-        {badge && <span className="shrink-0 rounded-full bg-gold px-3 py-1 text-xs font-bold text-night">{badge}</span>}
-      </div>
-      {children}
-    </dialog>
   )
 }

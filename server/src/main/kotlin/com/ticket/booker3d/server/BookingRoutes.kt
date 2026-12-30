@@ -357,12 +357,14 @@ fun Application.bookingRoutes(engine: FakeBookingApi, info: ServerInfo) = routin
                 call.application.attributes[UsersKey].uidForEmail(to) ?: run {
                     call.respond(
                         HttpStatusCode.UnprocessableEntity,
-                        ErrorResponse("BAD_RECIPIENT", "No TicketBooker account uses $to. Ask them to sign in to the app once, then try again."),
+                        ErrorResponse("BAD_RECIPIENT", "No TicketBooker account uses $to. Ask them to sign in once, then try again."),
                     )
                     return@post
                 }
             } else to
-            call.respondAction(engine.transferTicketAs(call.parameters["ref"].orEmpty(), user.uid, toUid, fromLabel = user.email ?: user.uid))
+            val result = engine.transferTicketAs(call.parameters["ref"].orEmpty(), user.uid, toUid, fromLabel = user.email ?: user.uid)
+            // The new code is for the new owner only: with it, the sender could still get in first.
+            call.respondAction(if (result is TicketActionResult.Done) result.copy(ticket = result.ticket.copy(qr = null)) else result)
         }
     }
 

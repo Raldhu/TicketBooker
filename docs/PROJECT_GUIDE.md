@@ -341,7 +341,7 @@ TB1|TB-1217-18|ev-clasico-20261217|1|9f1c2e...
 - **Transfer** → type the other person's **email address** → `POST /me/tickets/{ref}/transfer`. The server looks the email up in its `users` table, so the person must have signed in to the app at least once (with a verified email); otherwise the answer is "No TicketBooker account uses this email".
 - Same rules as cancelling, plus the recipient can't be you or blank.
 - What changes: the booking's owner (in `bookings` and `booked_seats`), the ticket's **issue number** (+1) and `transferredFrom`. The seats turn blue ("yours") on the new owner's phone.
-- Because the issue number is part of the signed code, **the sender's old code stops working**: it scans as OLD COPY. This prevents "sell the ticket, keep a screenshot, get in first".
+- Because the issue number is part of the signed code, **the sender's old code stops working**: it scans as OLD COPY. This prevents "sell the ticket, keep a screenshot, get in first". For the same reason the answer to a transfer leaves out the new code: only the new owner gets it, from `GET /me/tickets`.
 - `transferredFrom` records the sender's email, so the receiver sees "Sent to you by ...".
 
 ### 4.12 Stadium models saved on the phone

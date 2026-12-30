@@ -306,10 +306,12 @@ class BookingRoutesTest {
             header(Wire.USER_HEADER, "alice"); contentType(ContentType.Application.Json)
             setBody(com.ticket.booker3d.api.TransferRequest("bob"))
         }.body<Ticket>()
-        assertEquals("alice", client.get("/me/tickets") { header(Wire.USER_HEADER, "bob") }.body<List<Ticket>>().single().transferredFrom)
+        assertNull(moved.qr) // the sender doesn't get to see the new code
+        val received = client.get("/me/tickets") { header(Wire.USER_HEADER, "bob") }.body<List<Ticket>>().single()
+        assertEquals("alice", received.transferredFrom)
         assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.OLD_COPY, scan(a.qr!!).verdict)
-        assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.ADMIT, scan(moved.qr!!).verdict)
-        assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.ALREADY_USED, scan(moved.qr!!).verdict)
+        assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.ADMIT, scan(received.qr!!).verdict)
+        assertEquals(com.ticket.booker3d.data.ScanResult.Verdict.ALREADY_USED, scan(received.qr!!).verdict)
 
         // Cancel: refunded, seat free again; twice is a conflict.
         val cancelled = client.post("/me/tickets/${b.bookingRef}/cancel") { header(Wire.USER_HEADER, "alice") }

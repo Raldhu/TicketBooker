@@ -167,10 +167,11 @@ class FirebaseAuthTest {
         client.get("/me") { as_(bob) }
         val moved = transfer("Bob@Example.com").body<Ticket>()
         assertEquals("alice@example.com", moved.transferredFrom)
-        assertEquals(ticket.bookingRef, client.get("/me/tickets") { as_(bob) }.body<List<Ticket>>().single().bookingRef)
+        val received = client.get("/me/tickets") { as_(bob) }.body<List<Ticket>>().single()
+        assertEquals(ticket.bookingRef, received.bookingRef)
 
         // The gate: staff only.
-        suspend fun scan(t: String) = client.post("/gate/scan") { as_(t); contentType(ContentType.Application.Json); setBody(ScanRequest(moved.qr!!)) }
+        suspend fun scan(t: String) = client.post("/gate/scan") { as_(t); contentType(ContentType.Application.Json); setBody(ScanRequest(received.qr!!)) }
         assertEquals(HttpStatusCode.Forbidden, scan(bob).status)
         assertEquals(ScanResult.Verdict.ADMIT, scan(staff).body<ScanResult>().verdict)
 

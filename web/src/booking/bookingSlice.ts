@@ -1,6 +1,7 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { bookingApi } from '../api/bookingApi'
-import type { ErrorResponse, HoldResponse, PaymentResponse, Ticket } from '../api/types'
+import { explain, failure } from '../api/failure'
+import type { HoldResponse, PaymentResponse, Ticket } from '../api/types'
 import type { AppThunk } from '../store'
 import { checkCard, type CardField } from './testCards'
 
@@ -86,23 +87,6 @@ const toHold = (response: HoldResponse | null | undefined): Hold | null =>
   response ? { id: response.hold.id, seatIds: response.hold.seatIds, expiresAt: Date.now() + response.expiresInMillis } : null
 
 const seatCount = (n: number) => (n === 1 ? 'your seat' : `your ${n} seats`)
-
-interface Failure {
-  /** The HTTP status; 0 when the server couldn't be reached. */
-  status: number
-  body?: Partial<ErrorResponse>
-}
-
-function failure(error: unknown): Failure {
-  const { status, data } = error as { status?: unknown; data?: unknown }
-  return typeof status === 'number' ? { status, body: (data ?? undefined) as Failure['body'] } : { status: 0 }
-}
-
-function explain({ status, body }: Failure): string {
-  if (status === 0 || status >= 502) return 'Can’t reach the booking server. Check your connection and try again.'
-  if (status === 401) return 'The server didn’t accept your sign-in. Sign out, then sign in again.'
-  return body?.message ?? 'That didn’t work. Try again.'
-}
 
 /** Runs [action] with the page marked busy, unless something else already is. */
 const whileBusy = (action: AppThunk<Promise<void>>): AppThunk<Promise<void>> => async (dispatch, getState) => {

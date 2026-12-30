@@ -4,6 +4,7 @@ import { SignIn } from './account/SignIn'
 import { Message } from './components/Message'
 import { EventsPage } from './pages/EventsPage'
 import { useAppSelector } from './store'
+import { TicketsPage } from './tickets/TicketsPage'
 
 // Brings in three.js, which the event list doesn't need.
 const VenuePage = lazy(() => import('./pages/VenuePage').then((m) => ({ default: m.VenuePage })))
@@ -16,6 +17,7 @@ export function App() {
           <Route path="/" element={<EventsPage />} />
           {/* Not /events/…: that's the server's. */}
           <Route path="/book/:eventId" element={<VenuePage />} />
+          <Route path="/tickets" element={<TicketsPage />} />
           <Route path="/sign-in" element={<SignInRoute />} />
           <Route path="*" element={<Message title="Page not found" action={{ to: '/', label: 'See all events' }} />} />
         </Routes>
