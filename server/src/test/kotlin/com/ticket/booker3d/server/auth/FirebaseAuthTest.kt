@@ -103,6 +103,8 @@ class FirebaseAuthTest {
         // Email/password accounts can't be used until the email is confirmed.
         assertNull(auth.authenticate(headers(token("u3", "y@example.com", verified = false, provider = "password"))))
         assertEquals("u3", auth.authenticate(headers(token("u3", "y@example.com", provider = "password")))!!.uid)
+        // Guests of the website (Firebase anonymous sign-in) are people without an email.
+        assertEquals(AuthUser("g1"), auth.authenticate(headers(token("g1", provider = "anonymous"))))
     }
 
     /** The web app's way in: the token arrives as the live feed's first message and is checked just as strictly. */

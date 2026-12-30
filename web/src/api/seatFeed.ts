@@ -5,7 +5,7 @@ export type FeedState = 'connecting' | 'live' | 'reconnecting' | 'signed-out'
 interface Options {
   url: string
   /** Sent first on every connection: says who's asking. */
-  hello: () => object
+  hello: () => Promise<object>
   onMessage: (message: SeatFeedMessage) => void
   onState: (state: FeedState) => void
   createSocket?: (url: string) => WebSocket
@@ -30,7 +30,12 @@ export function followSeats({ url, hello, onMessage, onState, createSocket = (u)
   function connect() {
     const ws = createSocket(url)
     socket = ws
-    ws.onopen = () => ws.send(JSON.stringify(hello()))
+    ws.onopen = () => {
+      hello().then(
+        (message) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(message)),
+        () => ws.close(), // no token, e.g. offline: onclose tries again later
+      )
+    }
     ws.onmessage = (event) => {
       if (stopped) return
       const message = JSON.parse(event.data as string) as SeatFeedMessage

@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     // The browser only ever talks to one address, so no CORS setup is needed here or in production.
     server: { proxy: Object.fromEntries(API_PATHS.map((path) => [path, { target, ws: true }])) },
-    build: { chunkSizeWarningLimit: 1000 }, // three.js, loaded only on the stadium page
+    build: { chunkSizeWarningLimit: 1100 }, // three.js, loaded only on the stadium page
     test: { environment: 'node' },
   }
 })

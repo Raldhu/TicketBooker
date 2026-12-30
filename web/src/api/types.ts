@@ -64,3 +64,41 @@ export type SeatFeedMessage =
   | { type: 'snapshot'; claims: Record<string, SeatClaim> }
   /** null: the seat became available. */
   | { type: 'delta'; changes: Record<string, SeatClaim | null> }
+
+export interface HoldResponse {
+  hold: { id: string; eventId: string; seatIds: string[]; userId: string; expiresAtMillis: number }
+  /** Counted from now, so a computer with a wrong clock still shows the right countdown. */
+  expiresInMillis: number
+}
+
+export interface PaymentIntent {
+  id: string
+  holdId: string
+  /** Euros. The server sets it. */
+  amount: number
+  seatIds: string[]
+  status: 'REQUIRES_PAYMENT' | 'REQUIRES_ACTION' | 'SUCCEEDED' | 'FAILED' | 'REFUNDED'
+  /** "Visa •••• 4242", once a card was tried. */
+  cardLabel: string | null
+  failureMessage: string | null
+}
+
+export interface Ticket {
+  bookingRef: string
+  eventId: string
+  seats: { seatId: string; standName: string; row: number; number: number; price: number }[]
+  totalPrice: number
+  paidWith: string | null
+}
+
+export interface PaymentResponse {
+  payment: PaymentIntent
+  ticket: Ticket | null
+}
+
+export interface ErrorResponse {
+  code: string
+  message: string
+  seatIds: string[]
+  max: number | null
+}

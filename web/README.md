@@ -4,20 +4,38 @@ The booking site: pick an event, explore the stadium in 3D, see the pitch from a
 
 **Stack:** TypeScript · React · Redux Toolkit (RTK Query) · three.js with React Three Fiber · React Router · Tailwind CSS · Vite · Vitest
 
-**So far:** events, the 3D stadium, live seats and the view from every seat. **Next:** holding seats and paying, then sign-in and tickets.
+**So far:** sign-in, the 3D stadium with live seats, holding up to 6 seats, and paying with a test card. **Next:** tickets with QR codes, cancelling and transferring.
 
 ## Run it
 
-You need Node 22+ and a JDK (17+). From the repository's root:
+You need Node 22+ and a JDK (17+).
+
+### With sign-in, like the Android app
+
+The site uses the same Firebase project as the app, so the same account sees the same seats in both. Once, in the [Firebase console](https://console.firebase.google.com):
+
+1. **Project settings → Your apps → Add app → Web.** It shows a `firebaseConfig` with the values for step 4.
+2. **Authentication → Sign-in method:** Google and Email/Password should be on already. Turn on **Anonymous** for "Continue as guest".
+3. **Authentication → Settings → Authorized domains:** make sure `localhost` is listed.
+4. Create `web/.env.local` (Git ignores it):
+
+   ```
+   VITE_FIREBASE_API_KEY=the apiKey
+   VITE_FIREBASE_PROJECT_ID=the projectId
+   ```
+
+Then, from the repository's root, with `app/google-services.json` in place:
 
 ```bash
-./scripts/start-server.sh --no-sign-in   # the booking server, on port 8080
+./scripts/start-server.sh
 cd web
 npm install
-npm run dev                              # then open the address it prints
+npm run dev          # then open the address it prints
 ```
 
-`--no-sign-in` is needed because the site has no sign-in yet. That server believes whoever you say you are, so it keeps its own database and must never be put on the internet.
+### Without Firebase
+
+Leave out `web/.env.local`, and start the server with `./scripts/start-server.sh --no-sign-in`. Every browser is then its own user. That server believes whoever you say you are, so it keeps its own database and must never be put on the internet.
 
 If the server runs somewhere else: `TICKETBOOKER_SERVER=http://localhost:9000 npm run dev`.
 
@@ -32,7 +50,9 @@ npm run typecheck && npm run lint && npm test && npm run build
 | Folder | What's in it |
 |---|---|
 | `src/api/` | The server's JSON, the queries, and the live seat feed (WebSocket, with reconnecting) |
-| `src/venue/` | Turns a venue's layout into seats |
+| `src/account/` | Sign-in with Firebase, and telling the server who's asking |
+| `src/booking/` | The basket, checkout and test cards; the rules are in `bookingSlice.ts` |
+| `src/venue/` | Turns a venue's layout into seats, and finds seats side by side |
 | `src/scene/` | The 3D view: camera, seats and people, picking |
 | `src/pages/` | The event list, and the stadium with its panel |
 
@@ -45,5 +65,8 @@ npm run typecheck && npm run lint && npm test && npm run build
   ```
 
 - **Browsers can't set headers on a WebSocket,** so the site says who it is in its first message (`SeatFeedHello`). The Android app still uses a header.
+- **Paying is safe to retry.** A lost connection sends the same payment again, and the server charges it once. Card numbers never leave the page: it sends a token, and only the sandbox's test cards work.
+- **The basket follows the server.** If the live seats and the basket disagree for a second, say because you added a seat on your phone, the site asks the server for the current hold.
+- **Guests** are Firebase anonymous users. The server treats them like anyone else, but nobody can sign back in as one.
 - **It draws only when something changes,** and each stand's seats are a handful of instanced meshes, redrawn only when a seat in that stand changes.
 - **The address says what's on screen** (`?stand=…`, `?seat=…`), so links to a seat and the back button work.

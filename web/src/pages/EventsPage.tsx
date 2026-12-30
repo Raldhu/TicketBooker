@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { AccountMenu } from '../account/AccountMenu'
 import { useEventsQuery } from '../api/bookingApi'
 import type { EventDto } from '../api/types'
 import { countdown, eventTimeLabel } from '../lib/eventTime'
@@ -17,13 +18,14 @@ export function EventsPage() {
   return (
     <main className="mx-auto max-w-5xl px-5 py-10 sm:py-14">
       <title>TicketBooker: book stadium seats in 3D</title>
-      <header className="flex flex-wrap items-end justify-between gap-6">
-        <div>
-          <p className="flex items-center gap-2 text-sm font-semibold text-gold">
-            <img src="/icon.png" alt="" className="size-7 rounded-lg" /> TicketBooker
-          </p>
-          <h1 className="mt-3 text-3xl font-bold text-balance sm:text-4xl">See the pitch from your seat before you book</h1>
-        </div>
+      <div className="flex items-center justify-between gap-6">
+        <p className="flex items-center gap-2 text-sm font-semibold text-gold">
+          <img src="/icon.png" alt="" className="size-7 rounded-lg" /> TicketBooker
+        </p>
+        <AccountMenu />
+      </div>
+      <header className="mt-6 flex flex-wrap items-end justify-between gap-6">
+        <h1 className="text-3xl font-bold text-balance sm:text-4xl">See the pitch from your seat before you book</h1>
         <input
           type="search"
           value={search}

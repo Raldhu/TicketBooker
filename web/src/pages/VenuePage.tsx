@@ -1,8 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { SignIn } from '../account/SignIn'
 import { useEventQuery, useSeatsQuery, useVenueQuery } from '../api/bookingApi'
 import type { SeatStatuses } from '../api/seatStatus'
 import type { EventDto } from '../api/types'
+import { CheckoutDialog } from '../booking/CheckoutDialog'
+import { Notice } from '../booking/Notice'
+import { useBooking } from '../booking/useBooking'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { Message } from '../components/Message'
 import { eventTimeLabel } from '../lib/eventTime'
@@ -21,6 +25,7 @@ export function VenuePage() {
   const event = useEventQuery(eventId)
   const layout = useVenueQuery(event.data?.venueId ?? '', { skip: !event.data })
   const venue = useMemo(() => layout.data && buildVenue(layout.data), [layout.data])
+  const user = useAppSelector((state) => state.account.user)
 
   if (event.error && 'status' in event.error && event.error.status === 404) {
     return <Message title="This event isn’t on sale" action={ALL_EVENTS}>It may have finished, or the link may be mistyped.</Message>
@@ -28,19 +33,22 @@ export function VenuePage() {
   if (event.isError || layout.isError) {
     return <Message title="Can’t reach the booking server" action={ALL_EVENTS}>Check that it’s running, then reload this page.</Message>
   }
-  if (!event.data || !venue) return <Message title="Loading the stadium…" />
-  // The key starts afresh when the address changes to another event.
-  return <VenueView key={event.data.id} event={event.data} venue={venue} />
+  if (user === null) return <SignIn />
+  if (!event.data || !venue || !user) return <Message title="Loading the stadium…" />
+  // The key starts afresh for another event, or another person.
+  return <VenueView key={`${event.data.id} ${user.uid}`} event={event.data} venue={venue} uid={user.uid} />
 }
 
-function VenueView({ event, venue }: { event: EventDto; venue: Venue }) {
+function VenueView({ event, venue, uid }: { event: EventDto; venue: Venue; uid: string }) {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const view = useMemo(() => viewFromParams(venue, params), [venue, params])
-  const { data: statuses = NO_SEATS } = useSeatsQuery(event.id)
+  const { data: statuses = NO_SEATS } = useSeatsQuery({ eventId: event.id, uid })
   const feed = useAppSelector((state) => state.feed[event.id])
   const [highlighted, setHighlighted] = useState<string>()
+  useBooking(event.id, statuses, feed)
 
+  const openSeat = (id: string) => void navigate({ search: `?${new URLSearchParams({ seat: id })}` })
   const openStand = (id: string) => {
     setHighlighted(undefined)
     void navigate({ search: `?${new URLSearchParams({ stand: id })}` })
@@ -51,7 +59,7 @@ function VenueView({ event, venue }: { event: EventDto; venue: Venue }) {
       <title>{`${event.title} · TicketBooker`}</title>
       {/* The panel sits beside the stadium on wide screens and below it on phones, never on top of it. */}
       <div className="absolute inset-x-0 top-0 bottom-[42dvh] lg:right-104 lg:bottom-0">
-        <ErrorBoundary fallback={<Message title="The 3D view couldn’t start">It needs WebGL, which this browser has turned off or doesn’t support. You can still browse stands in the list.</Message>}>
+        <ErrorBoundary fallback={<Message title="The 3D view couldn’t start">It needs WebGL, which this browser has turned off or doesn’t support. You can still choose and book seats in the list.</Message>}>
           <Stadium
             venue={venue}
             view={view}
@@ -59,7 +67,7 @@ function VenueView({ event, venue }: { event: EventDto; venue: Venue }) {
             highlightedStandId={highlighted}
             onHoverStand={(stand) => setHighlighted(stand?.id)}
             onPickStand={(stand, touch) => (stand && !touch ? openStand(stand.id) : setHighlighted(stand?.id))}
-            onPickSeat={(seat) => void navigate({ search: `?${new URLSearchParams({ seat: seat.id })}` })}
+            onPickSeat={(seat) => openSeat(seat.id)}
           />
         </ErrorBoundary>
       </div>
@@ -73,7 +81,10 @@ function VenueView({ event, venue }: { event: EventDto; venue: Venue }) {
         highlightedStandId={highlighted}
         onHighlight={setHighlighted}
         onOpenStand={openStand}
+        onOpenSeat={openSeat}
       />
+      <Notice />
+      <CheckoutDialog venue={venue} />
     </main>
   )
 }
