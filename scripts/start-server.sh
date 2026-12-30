@@ -42,7 +42,11 @@ done
 
 if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   echo "Server already running (pid $(cat "$PID_FILE")). Stop it with ./scripts/stop-server.sh"
-  if ! $SIGN_IN; then echo "To restart it with --no-sign-in, stop it first."; exit 1; fi
+  # It keeps the sign-in settings it was started with, whatever was asked for now.
+  RUNNING="$(curl -sf -m 5 "http://127.0.0.1:$PORT/server-info" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("firebaseProject") or "")' 2>/dev/null || true)"
+  if [[ "$RUNNING" != "$FIREBASE_PROJECT_ID" ]]; then
+    echo "But its sign-in is ${RUNNING:-off}, and you asked for ${FIREBASE_PROJECT_ID:-off}. Stop it, then run this again."; exit 1
+  fi
 else
   echo "Building server..."
   (cd "$ROOT" && ./gradlew -q :server:installDist)
@@ -65,6 +69,11 @@ URL="http://${IP:-127.0.0.1}:$PORT"
 echo "Server is up."
 echo "  Phones on the same Wi-Fi connect by themselves. Address, if asked for: $URL"
 if [[ -n "$FIREBASE_PROJECT_ID" ]]; then echo "  Sign-in: Firebase project $FIREBASE_PROJECT_ID; gate staff: ${STAFF_EMAILS:-(none, set STAFF_EMAILS)}"; else echo "  Sign-in: OFF (development mode, X-User-Id trusted)"; fi
+# The website only works with this server if both use the same Firebase project.
+WEB_PROJECT="$(sed -n 's/^VITE_FIREBASE_PROJECT_ID=["'\'']\{0,1\}\([a-z0-9-]*\).*/\1/p' "$ROOT/web/.env.local" 2>/dev/null | tail -1 || true)"
+if [[ -n "$WEB_PROJECT" && "$WEB_PROJECT" != "$FIREBASE_PROJECT_ID" ]]; then
+  echo "  WARNING: web/.env.local uses Firebase project $WEB_PROJECT, but this server's sign-in is ${FIREBASE_PROJECT_ID:-off}. Signing in on the website won't work."
+fi
 echo "  Logs: $LOG_FILE"
 echo "  Bookings database: $DB_PATH"
 

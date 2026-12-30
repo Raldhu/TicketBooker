@@ -49,7 +49,7 @@ object DevAuthenticator : Authenticator {
  * checking only uses public keys.
  */
 class FirebaseAuthenticator(
-    private val projectId: String,
+    val projectId: String,
     private val staffEmails: Set<String> = emptySet(),
     keys: JwkProvider = googleKeys(),
 ) : Authenticator {

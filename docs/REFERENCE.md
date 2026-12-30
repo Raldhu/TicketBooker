@@ -267,7 +267,7 @@ Every request carries a Firebase ID token (or `X-User-Id` in development mode). 
 | Method and path | Body | Responses |
 |---|---|---|
 | `GET /health` | | 200 |
-| `GET /server-info` | | `{id, name, port}`: which computer this is |
+| `GET /server-info` | | `{id, name, port, firebaseProject}`: which computer this is, and whose sign-ins it accepts (null without sign-in) |
 | `GET /events` | | 200 list of events |
 | `GET /events/{eventId}` | | 200 event with its venue layout (with OSM attribution if imported), 404 |
 | `GET /venues/{venueId}` | | 200 venue layout |

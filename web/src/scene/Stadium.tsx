@@ -1,12 +1,13 @@
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber'
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type PointerEvent, type RefObject } from 'react'
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, NeutralToneMapping, PerspectiveCamera, Vector3, type Object3D } from 'three'
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, Vector3, type Object3D } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { SeatStatuses } from '../api/seatStatus'
 import { sameSection, standCenter, standOutline, venueExtent, type Seat, type Stand, type Venue } from '../venue/layout'
 import { blendPoses, FOV_DEGREES, type Pose } from './camera'
 import { drag, initialControls, poseFor, zoomBy, type Controls } from './controls'
 import { pickSeat, pickStand } from './picking'
+import { Glow } from './Glow'
 import { SeatCrowd } from './SeatCrowd'
 import type { View } from './view'
 
@@ -124,17 +125,19 @@ export function Stadium(props: Props) {
       <Canvas
         frameloop="demand"
         shadows="percentage"
-        dpr={[1, 2]}
+        dpr={[1, 1.5]} // sharper costs integrated graphics half their frames, and edges are smoothed anyway
         camera={{ fov: FOV_DEGREES, near: 0.3, far: 2000 }}
         gl={{ toneMapping: NeutralToneMapping }}
       >
-        <color attach="background" args={['#0A1020']} />
+        <color attach="background" args={[SKY]} />
         <CameraRig rig={rig} labels={labels} venue={venue} view={view} />
         <Suspense>
           <Model venue={venue} view={view} />
           <Crowd {...props} />
         </Suspense>
         <Lights venue={venue} />
+        {/* None where you choose a seat: yellow light on a booked (red) seat makes it look held (orange). */}
+        <Glow strength={view.mode === 'stand' ? 0 : 0.3} />
         <Highlight stand={view.mode === 'overview' ? venue.standsById.get(props.highlightedStandId ?? '') : undefined} />
       </Canvas>
       {/* Decoration for the eye; the panel lists the same prices as buttons. */}
@@ -214,30 +217,58 @@ function placeLabels(container: HTMLElement, points: Vector3[], camera: Perspect
   }
 }
 
+/** How bright the LED boards and the floodlight lamps look, where 1 is white. */
+const MAX_EMISSIVE = 2.6
+const LAMP_EMISSIVE = 9
+
 /** The building itself: a .glb the server generates from the same layout as the seats. */
 function Model({ venue, view }: { venue: Venue; view: View }) {
   const { scene } = useLoader(GLTFLoader, `/venues/${encodeURIComponent(venue.id)}/model.glb`)
   const gl = useThree((state) => state.gl)
   const invalidate = useThree((state) => state.invalidate)
 
+  const roofs = useMemo(() => {
+    let solid: MeshStandardMaterial | undefined
+    scene.traverse((node: Object3D) => {
+      if (node instanceof Mesh && node.material.name === 'roof_membrane') solid = node.material
+    })
+    if (!solid) return undefined
+    const glass = solid.clone()
+    Object.assign(glass, { transparent: true, opacity: 0.16, depthWrite: false })
+    glass.color.set('#9DBDF0')
+    return { solid, glass }
+  }, [scene])
+
   useLayoutEffect(() => {
-    /** Roofs that would hide what you're looking at. */
-    const isInTheWay = (roof: string) => {
+    /** Roofs over seats you're choosing from turn to glass: the stadium keeps its roof, and you see the seats. */
+    const isOverSeatMap = (roof: string) => {
       if (view.mode === 'overview') return true
       const stand = venue.standsById.get(roof)
       return view.mode === 'stand' && !!stand && sameSection(stand, view.stand)
     }
     scene.traverse((node: Object3D) => {
+      if (!(node instanceof Mesh)) return
+      node.castShadow = node.receiveShadow = true
+      // The model's lights are as strong as real ones, for the app's camera exposure. Here they'd all burn out to white.
+      const { material } = node
+      if (material instanceof MeshStandardMaterial && material.emissiveIntensity > MAX_EMISSIVE) material.emissiveIntensity = material.emissiveIntensity > 20 ? LAMP_EMISSIVE : MAX_EMISSIVE
+    })
+    for (const node of scene.children.flatMap((c) => [c, ...c.children])) {
       // The loader strips ":" from names, but keeps the original here.
       const name = String(node.userData.name ?? '')
-      if (name.startsWith('roof:')) node.visible = !isInTheWay(name.slice('roof:'.length))
-      if (node instanceof Mesh) node.castShadow = node.receiveShadow = true
-    })
-    // Nothing that casts a shadow moves, so the shadows are only drawn again when a roof comes or goes.
+      if (!roofs || !name.startsWith('roof:')) continue
+      const glass = isOverSeatMap(name.slice('roof:'.length))
+      node.traverse((part: Object3D) => {
+        if (!(part instanceof Mesh)) return
+        if (part.material === roofs.solid || part.material === roofs.glass) part.material = glass ? roofs.glass : roofs.solid
+        part.castShadow = !glass
+      })
+    }
+    // Nothing that casts a shadow moves, so the shadows are only drawn again when a roof changes.
     gl.shadowMap.autoUpdate = false
     gl.shadowMap.needsUpdate = true
     invalidate()
-  }, [scene, venue, view, gl, invalidate])
+  }, [scene, roofs, venue, view, gl, invalidate])
 
   return <primitive object={scene} />
 }
@@ -260,8 +291,12 @@ function Crowd({ venue, view, statuses }: Props) {
 }
 
 const MAST_HEIGHT = 62
+const SKY = '#050914'
 
-/** Moonlight for shape and shadows, and a floodlight on each mast, where StadiumModelBuilder puts them. */
+/**
+ * Moonlight for shape and shadows, and a floodlight on each mast, where StadiumModelBuilder puts them.
+ * Their light fades more slowly than real light (decay 1, not 2), or it would burn out the seats beside the masts.
+ */
 function Lights({ venue }: { venue: Venue }) {
   const extent = venueExtent(venue)
   const scale = Math.max(1, extent / 79.5)
@@ -270,12 +305,12 @@ function Lights({ venue }: { venue: Venue }) {
     : [45, 135, 225, 315].map((deg) => [Math.sin((deg * Math.PI) / 180) * (extent + 14), -Math.cos((deg * Math.PI) / 180) * (extent + 14)])
   return (
     <>
-      <fog attach="fog" args={['#0A1020', 200 * scale, 900 * scale]} />
-      <hemisphereLight args={['#C6D4FF', '#3A4660', 1.6]} />
+      <fog attach="fog" args={[SKY, 200 * scale, 900 * scale]} />
+      <hemisphereLight args={['#C6D4FF', '#2A3450', 1.2]} />
       <directionalLight
         position={[-0.35 * 200 * scale, 0.8 * 200 * scale, 0.45 * 200 * scale]}
-        intensity={1.8}
-        color="#D5E0FF"
+        intensity={1.1}
+        color="#BFD0FF"
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-bias={-0.0006}
@@ -288,7 +323,7 @@ function Lights({ venue }: { venue: Venue }) {
         shadow-camera-far={500 * scale}
       />
       {masts.map(([x, z]) => (
-        <spotLight key={`${x},${z}`} position={[x, MAST_HEIGHT, z]} intensity={12_000 * scale * scale} color="#FFF5DB" angle={0.75} penumbra={0.55} />
+        <spotLight key={`${x},${z}`} position={[x, MAST_HEIGHT, z]} intensity={190 * scale} decay={1} color="#FFE9BF" angle={0.75} penumbra={0.55} />
       ))}
     </>
   )

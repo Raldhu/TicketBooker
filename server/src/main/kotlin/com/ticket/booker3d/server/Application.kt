@@ -55,7 +55,7 @@ fun main() {
     val store = SqliteBookingStore(dbPath)
     LoggerFactory.getLogger("TicketBooker").info("Bookings database: ${File(dbPath).absolutePath}")
     logSkippedVenues()
-    val info = ServerInfo(id = serverId(File(File(dbPath).absoluteFile.parentFile, "server-id")), name = computerName(), port = port)
+    val info = ServerInfo(id = serverId(File(File(dbPath).absoluteFile.parentFile, "server-id")), name = computerName(), port = port, firebaseProject = (auth as? FirebaseAuthenticator)?.projectId)
     answerPhones(info)
     Runtime.getRuntime().addShutdownHook(Thread { store.close() })
     embeddedServer(Netty, port = port, host = "0.0.0.0") {

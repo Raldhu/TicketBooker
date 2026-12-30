@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { signInEnabled } from '../account/identity'
+import { signInProblem } from '../account/signInProblem'
+import { useServerInfoQuery } from '../api/bookingApi'
 import type { FeedState } from '../api/seatFeed'
 import type { SeatStatus, SeatStatuses } from '../api/seatStatus'
 import { Basket } from '../booking/Basket'
@@ -68,13 +69,12 @@ export function VenuePanel(props: Props) {
 }
 
 function FeedStatus({ feed }: { feed: FeedState }) {
+  const { data: server } = useServerInfoQuery(undefined, { skip: feed !== 'signed-out' })
   const text: Record<FeedState, string> = {
     connecting: 'Loading seats…',
     live: 'Live: seats update as people book',
     reconnecting: 'Reconnecting… seats may be out of date',
-    'signed-out': signInEnabled
-      ? 'The server didn’t accept your sign-in. Check that it uses the same Firebase project as this site.'
-      : 'This server asks for sign-in, but this site has no Firebase settings. web/README.md explains both ways to run it.',
+    'signed-out': signInProblem(import.meta.env.VITE_FIREBASE_PROJECT_ID, server),
   }
   const color = { connecting: 'bg-text-mid', live: 'bg-[#22C55E]', reconnecting: 'bg-[#F59E0B]', 'signed-out': 'bg-[#EF4444]' }[feed]
   return (

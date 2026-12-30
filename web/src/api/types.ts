@@ -112,6 +112,11 @@ export interface PaymentResponse {
   ticket: Ticket | null
 }
 
+/** firebaseProject: whose sign-ins the server accepts; null: it runs without sign-in. */
+export interface ServerInfo {
+  firebaseProject?: string | null
+}
+
 export interface ErrorResponse {
   code: string
   message: string

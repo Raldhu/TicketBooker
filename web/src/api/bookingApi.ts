@@ -3,7 +3,7 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
 import { addIdentity, socketHello } from '../account/identity'
 import { followSeats, type FeedState } from './seatFeed'
 import { applyFeedMessage, type SeatStatuses } from './seatStatus'
-import type { EventDto, HoldResponse, PaymentIntent, PaymentResponse, Ticket, VenueDto } from './types'
+import type { EventDto, HoldResponse, PaymentIntent, PaymentResponse, ServerInfo, Ticket, VenueDto } from './types'
 
 /** Whether each event's live seat feed is up. Kept apart from the seats, which stay on screen when it drops. */
 export const feedSlice = createSlice({
@@ -17,7 +17,7 @@ export const feedSlice = createSlice({
 })
 
 /** Answered the same for everyone, so they needn't wait for sign-in. */
-const PUBLIC = new Set(['events', 'event', 'venue'])
+const PUBLIC = new Set(['events', 'event', 'venue', 'serverInfo'])
 const id = encodeURIComponent
 
 export const bookingApi = createApi({
@@ -32,6 +32,7 @@ export const bookingApi = createApi({
   endpoints: (build) => ({
     events: build.query<EventDto[], void>({ query: () => 'events' }),
     event: build.query<EventDto, string>({ query: (eventId) => `events/${id(eventId)}` }),
+    serverInfo: build.query<ServerInfo, void>({ query: () => 'server-info' }),
     venue: build.query<VenueDto, string>({ query: (venueId) => `venues/${id(venueId)}` }),
 
     /**
@@ -100,4 +101,4 @@ export const bookingApi = createApi({
   }),
 })
 
-export const { useEventsQuery, useEventQuery, useVenueQuery, useSeatsQuery, useTicketsQuery, useCancelBookingMutation, useTransferTicketMutation } = bookingApi
+export const { useEventsQuery, useEventQuery, useVenueQuery, useServerInfoQuery, useSeatsQuery, useTicketsQuery, useCancelBookingMutation, useTransferTicketMutation } = bookingApi

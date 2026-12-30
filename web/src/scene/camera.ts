@@ -18,14 +18,17 @@ const fitDistance = (halfExtent: number, aspect: number) => halfExtent / Math.mi
 export function overviewPose(aspect: number, yaw: number, zoom: number, extent: number, sport: Sport): Pose {
   // On a tall screen a football ground's narrow side goes across, so it can come closer than an oval.
   // On a wide one its long side does, and the near stands need room at the bottom.
-  const halfExtent = aspect < 1 ? extent * (sport === 'FOOTBALL' ? 1 : 1.1) : extent * 1.22
+  const halfExtent = aspect < 1 ? extent * (sport === 'FOOTBALL' ? 1.07 : 1.12) : extent * 1.22
   const distance = fitDistance(halfExtent, aspect) / zoom
-  const elevation = MathUtils.degToRad(64)
+  // Low enough to see the roofs and the floodlights, high enough to see into every stand.
+  const elevation = MathUtils.degToRad(52)
   // On a tall screen, turn a football pitch so its long axis runs up the screen. Ovals stay north up.
   const turn = (aspect < 1 && sport === 'FOOTBALL' ? Math.PI / 2 : 0) + yaw
+  // Aiming above the pitch leaves room at the top for the masts.
+  const target = new Vector3(0, extent * 0.14, 0)
   return {
-    eye: new Vector3(Math.cos(elevation) * Math.sin(turn), Math.sin(elevation), Math.cos(elevation) * Math.cos(turn)).multiplyScalar(distance),
-    target: new Vector3(),
+    eye: new Vector3(Math.cos(elevation) * Math.sin(turn), Math.sin(elevation), Math.cos(elevation) * Math.cos(turn)).multiplyScalar(distance).add(target),
+    target,
   }
 }
 
