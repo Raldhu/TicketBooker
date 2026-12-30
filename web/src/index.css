@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+
+/* "Night match" palette, shared with the Android app (ui/theme/Color.kt). */
+@theme {
+  --color-night: #070b14;
+  --color-surface: #0f1626;
+  --color-surface-high: #182238;
+  --color-outline: #2a3753;
+  --color-electric: #4f8cff;
+  --color-gold: #ffc94d;
+  --color-text-high: #f2f5fb;
+  --color-text-mid: #a9b4c9;
+  --color-glass: #101827e6;
+}
+
+@layer base {
+  html { color-scheme: dark; }
+  body { @apply bg-night text-text-high antialiased; }
+  button { @apply cursor-pointer; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-electric; }
+}

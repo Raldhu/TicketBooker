@@ -136,6 +136,8 @@ fun Application.module(
     install(WebSockets) {
         pingPeriod = 15.seconds
         timeout = 30.seconds
+        // Clients only ever send a short hello (a sign-in token is about 1 KB); refuse anything big.
+        maxFrameSize = 16 * 1024
         contentConverter = KotlinxWebsocketSerializationConverter(Wire.json)
     }
     install(StatusPages) {

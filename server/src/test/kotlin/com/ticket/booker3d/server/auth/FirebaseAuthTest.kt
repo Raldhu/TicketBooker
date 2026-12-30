@@ -13,6 +13,8 @@ import com.ticket.booker3d.api.MeResponse
 import com.ticket.booker3d.api.PayRequest
 import com.ticket.booker3d.api.PaymentResponse
 import com.ticket.booker3d.api.ScanRequest
+import com.ticket.booker3d.api.SeatFeedHello
+import com.ticket.booker3d.api.SeatFeedMessage
 import com.ticket.booker3d.api.TransferRequest
 import com.ticket.booker3d.api.Wire
 import com.ticket.booker3d.data.DemoData
@@ -26,6 +28,10 @@ import com.ticket.booker3d.server.module
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.receiveDeserialized
+import io.ktor.client.plugins.websocket.sendSerialized
+import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -35,8 +41,10 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.testApplication
+import io.ktor.websocket.CloseReason
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
@@ -44,6 +52,7 @@ import java.util.Base64
 import java.util.Date
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class FirebaseAuthTest {
@@ -94,6 +103,30 @@ class FirebaseAuthTest {
         // Email/password accounts can't be used until the email is confirmed.
         assertNull(auth.authenticate(headers(token("u3", "y@example.com", verified = false, provider = "password"))))
         assertEquals("u3", auth.authenticate(headers(token("u3", "y@example.com", provider = "password")))!!.uid)
+    }
+
+    /** The web app's way in: the token arrives as the live feed's first message and is checked just as strictly. */
+    @Test
+    fun liveFeed_acceptsOnlyGenuineTokensInFirstMessage() = testApplication {
+        val event = DemoData.events.first()
+        application {
+            module(FakeBookingApi(scope = this, latencyMillis = 0, simulateCrowd = false, initialClaims = { emptyMap() }), auth)
+        }
+        val client = createClient { install(WebSockets) { contentConverter = KotlinxWebsocketSerializationConverter(Wire.json) } }
+
+        client.webSocket("/events/${event.id}/seats/live") {
+            sendSerialized(SeatFeedHello(token = token("uid-alice", "alice@example.com")))
+            assertIs<SeatFeedMessage.Snapshot>(receiveDeserialized<SeatFeedMessage>())
+        }
+        val refused = mapOf(
+            "forged" to SeatFeedHello(token = token("uid-alice", signWith = otherKeys)),
+            "expired" to SeatFeedHello(token = token("uid-alice", expiresInSec = -600)),
+            "a bare user ID" to SeatFeedHello(userId = "uid-alice"),
+        )
+        for ((name, hello) in refused) client.webSocket("/events/${event.id}/seats/live") {
+            sendSerialized(hello)
+            assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, closeReason.await()!!.code, name)
+        }
     }
 
     @Test

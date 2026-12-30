@@ -1,0 +1,66 @@
+/** The server's JSON, as defined in shared/src/main/kotlin/com/ticket/booker3d/api/WireFormat.kt. */
+
+export type Sport = 'FOOTBALL' | 'CRICKET'
+export type Side = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST' | 'CORNER'
+
+export interface EventDto {
+  id: string
+  title: string
+  subtitle: string
+  dateLabel: string
+  venueId: string
+  venueName: string
+  category: string
+  fromPrice: number
+  homeTeam: string | null
+  awayTeam: string | null
+  startsAtMillis: number
+}
+
+/** World point = origin + t * along + u * depth, where u = (ux, uz) points away from the pitch and t = (uz, -ux). */
+export interface StandFrame {
+  ox: number
+  oz: number
+  ux: number
+  uz: number
+}
+
+export interface StandDto {
+  id: string
+  name: string
+  side: Side
+  /** 0 = lower, 1 = upper. */
+  tier: number
+  alongMin: number
+  alongMax: number
+  rows: number
+  seatsPerRow: number
+  startDepth: number
+  startHeight: number
+  price: number
+  /** Only for corner stands and the blocks of a cricket ground. */
+  frame: StandFrame | null
+  spreadMin: number
+  spreadMax: number
+}
+
+export interface VenueDto {
+  id: string
+  name: string
+  stands: StandDto[]
+  /** Credit that must be shown with the venue, e.g. for OpenStreetMap data. */
+  attribution: string | null
+  field: { sport: Sport; eastWest: number; northSouth: number; pitchDegrees: number }
+}
+
+export interface SeatClaim {
+  state: 'HELD' | 'BOOKED'
+  /** "other" for anyone but you. */
+  userId: string
+  holdId: string | null
+}
+
+export type SeatFeedMessage =
+  | { type: 'snapshot'; claims: Record<string, SeatClaim> }
+  /** null: the seat became available. */
+  | { type: 'delta'; changes: Record<string, SeatClaim | null> }

@@ -40,6 +40,11 @@ dependencies {
     testImplementation(libs.kotlin.test.junit)
 }
 
+// WebSeatFixtureTest compares this file with the seats Kotlin generates: rerun when it changes.
+tasks.test {
+    inputs.files(rootProject.file("web/src/venue/__fixtures__/seats.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // Imports a real stadium from OpenStreetMap: ./scripts/import-osm-stadium.sh --name "Wembley Stadium"
 tasks.register<JavaExec>("importOsmStadium") {
     group = "application"

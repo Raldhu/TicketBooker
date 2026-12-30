@@ -83,6 +83,7 @@ Friends on the same Wi-Fi can install the app too and book from the same seats. 
 | `app/` | The Android app |
 | `server/` | The booking server (Ktor and SQLite) |
 | `shared/` | Code both use: booking rules, stadium layouts, 3D model generation |
+| `web/` | The website, in progress: 3D stadium with live seats ([how to run it](web/README.md)) |
 
 To turn on sign-in, add your own Firebase project's `google-services.json` to `app/`. Without it, the server doesn't check who users are.
 

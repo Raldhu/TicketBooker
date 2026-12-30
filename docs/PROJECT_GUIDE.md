@@ -367,6 +367,7 @@ To make the map feel alive, `FakeBookingApi.startCrowd` acts as other buyers:
 - **Server** (`webSocket("/seats/live")` in `BookingRoutes`): on connect it sends a full snapshot of the event's seat claims, then only the **differences** (`diff`) as they happen. It hides other users' hold IDs (`visibleTo`), so one phone can't release another's hold.
 - **App** (`RemoteBookingApi.startFeed`): applies each message to a `StateFlow` of claims. If the connection drops, it shows "Reconnecting..." and retries with a growing delay.
 - `VenueViewModel.seatStatuses` turns claims into colours. The 3D seats and mini map redraw from that.
+- **The website** can't send a sign-in header when it opens a WebSocket (browsers don't allow it), so it sends a `SeatFeedHello` as its first message. `socketUser` checks it exactly like the header, and closes the connection if it's missing, invalid or takes over 10 seconds.
 
 ### 4.15 Saving bookings: the database
 
