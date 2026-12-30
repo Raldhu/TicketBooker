@@ -36,7 +36,7 @@ You need an Android phone (Android 7 or later). The app looks for a booking serv
 
 ### 1. Install the app on your phone
 
-**[⬇ Download TicketBooker 1.0 (APK, 30 MB)](https://github.com/Raldhu/TicketBooker/releases/download/v1.0/TicketBooker-v1.0.apk)**
+**[⬇ Download TicketBooker 1.1 (APK, 30 MB)](https://github.com/Raldhu/TicketBooker/releases/download/v1.1/TicketBooker-v1.1.apk)**
 
 1. Open this page on your phone and tap the link above. Other versions are on the [releases page](https://github.com/Raldhu/TicketBooker/releases), under **Assets**.
 2. Open the downloaded file. If Android asks, allow your browser to install unknown apps, then go back and tap **Install**.
