@@ -163,6 +163,9 @@ class FirebaseAuthTest {
         suspend fun transfer(to: String) = client.post("/me/tickets/${ticket.bookingRef}/transfer") {
             as_(alice); contentType(ContentType.Application.Json); setBody(TransferRequest(to))
         }
+        // Not an email, so nobody's: taken for a user ID, the ticket would be lost.
+        for (typo in listOf("bob", "uid-bob", " ")) assertEquals(HttpStatusCode.UnprocessableEntity, transfer(typo).status, "'$typo'")
+        assertEquals(ticket.bookingRef, client.get("/me/tickets") { as_(alice) }.body<List<Ticket>>().single().bookingRef)
         assertEquals("BAD_RECIPIENT", transfer("bob@example.com").body<ErrorResponse>().code)
         client.get("/me") { as_(bob) }
         val moved = transfer("Bob@Example.com").body<Ticket>()

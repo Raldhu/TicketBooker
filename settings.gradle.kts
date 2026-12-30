@@ -23,7 +23,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "TicketBooker"
-include(":app")
+if (file("app").exists()) include(":app") // the Docker image is built without it, and so without the Android SDK
 include(":shared")
 include(":server")
  

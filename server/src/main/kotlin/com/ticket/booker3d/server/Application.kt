@@ -41,8 +41,15 @@ import com.ticket.booker3d.api.ErrorResponse
  *   HOLD_TTL_SECONDS  default 120 (a real deployment would use 600)
  *   SIMULATE_CROWD    default true; other buyers hold and buy random seats
  *   DB_PATH           default data/bookings.db; SQLite file with bookings and open holds
+ *   WEB_DIR           the built website (web/dist) to serve next to the API; off by default
+ *   REQUIRE_SIGN_IN   true: don't start in development mode, where anyone can say they're anyone.
+ *                     The Docker image sets it, because that's what gets put on the internet
  */
 fun main() {
+    val auth = authenticator()
+    check(auth !is DevAuthenticator || System.getenv("REQUIRE_SIGN_IN") != "true") { "REQUIRE_SIGN_IN is on, so FIREBASE_PROJECT_ID must be set." }
+    val webDir = System.getenv("WEB_DIR")?.takeIf { it.isNotBlank() }?.let(::File)
+    check(webDir == null || File(webDir, "index.html").isFile) { "WEB_DIR has no index.html: $webDir" }
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
     val dbPath = System.getenv("DB_PATH") ?: "data/bookings.db"
     val store = SqliteBookingStore(dbPath)
@@ -60,7 +67,7 @@ fun main() {
             simulateCrowd = System.getenv("SIMULATE_CROWD")?.toBooleanStrictOrNull() ?: true,
             signer = TicketSigner(signingKey(File(File(dbPath).absoluteFile.parentFile, "ticket-signing.key"))),
         )
-        module(engine, authenticator(), users = store, info = info)
+        module(engine, auth, users = store, info = info, webDir = webDir)
     }.start(wait = true)
 }
 
@@ -128,6 +135,7 @@ fun Application.module(
     auth: Authenticator = DevAuthenticator,
     users: UserDirectory = InMemoryUserDirectory(),
     info: ServerInfo = ServerInfo(id = "test", name = "Test", port = 8080),
+    webDir: File? = null,
 ) {
     attributes.put(AuthKey, auth)
     attributes.put(UsersKey, users)
@@ -149,4 +157,5 @@ fun Application.module(
         }
     }
     bookingRoutes(engine, info)
+    if (webDir != null) webRoutes(webDir)
 }

@@ -180,7 +180,7 @@ data class AuthenticateRequest(val approve: Boolean)
 @Serializable
 data class PaymentResponse(val payment: PaymentIntent, val ticket: Ticket? = null)
 
-/** [toUserId] is a user ID, or an email address of someone who has signed in before. */
+/** [toUserId] is the email address of someone who has signed in before; a user ID only on a server without sign-in. */
 @Serializable
 data class TransferRequest(val toUserId: String)
 

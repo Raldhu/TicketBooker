@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { AccountMenu } from '../account/AccountMenu'
 import type { User } from '../account/accountSlice'
@@ -13,6 +13,7 @@ import { useNow } from '../lib/useNow'
 import { useAppSelector } from '../store'
 import { CancelDialog, TransferDialog } from './ChangeTicket'
 import { TicketCard } from './TicketCard'
+import { savedTickets, saveTickets } from './savedTickets'
 import { groupTickets } from './ticketList'
 
 export function TicketsPage() {
@@ -27,11 +28,16 @@ function Tickets({ user }: { user: User }) {
   const { data, error, isLoading, refetch } = useTicketsQuery(user.uid, {
     refetchOnMountOrArgChange: true, refetchOnFocus: true, refetchOnReconnect: true, pollingInterval: 30_000, skipPollingIfUnfocused: true,
   })
+  const [saved] = useState(() => savedTickets(user.uid))
+  useEffect(() => {
+    if (data) saveTickets(user.uid, data)
+  }, [data, user.uid])
+  const tickets = data ?? saved
   const now = useNow()
   const [params, setParams] = useSearchParams()
   const [changing, setChanging] = useState<{ ticket: Ticket; how: 'cancel' | 'transfer' }>()
   const [done, setDone] = useState<string>()
-  const { upcoming, cancelled, past } = groupTickets(data ?? [], now)
+  const { upcoming, cancelled, past } = groupTickets(tickets ?? [], now)
 
   // One code at a time, so the gate can't scan the wrong one.
   const openRef = upcoming.find((t) => t.bookingRef === params.get('ticket'))?.bookingRef ?? upcoming[0]?.bookingRef
@@ -63,12 +69,12 @@ function Tickets({ user }: { user: User }) {
       </div>
       {error && (
         <div role="alert" className="mt-6 rounded-2xl border border-coral bg-coral/15 px-5 py-3">
-          <p>{explain(failure(error))}{data && ' These are your tickets from the last time it answered.'}</p>
+          <p>{explain(failure(error))}{tickets && ' These are your tickets from the last time it answered.'}</p>
           <TextButton className="mt-1" onClick={() => void refetch()}>Try again</TextButton>
         </div>
       )}
-      {isLoading && <p role="status" className="mt-10 text-text-mid">Loading your tickets…</p>}
-      {data?.length === 0 && (
+      {isLoading && !tickets && <p role="status" className="mt-10 text-text-mid">Loading your tickets…</p>}
+      {tickets?.length === 0 && (
         <div className="mt-10">
           <h2 className="text-xl font-bold">No tickets yet</h2>
           <p className="mt-2 text-text-mid">Seats you pay for show up here, with a QR code for the gate.</p>
@@ -85,7 +91,8 @@ function Tickets({ user }: { user: User }) {
               now={now}
               state={ticket.bookingRef === openRef ? 'open' : 'closed'}
               onOpen={() => setParams({ ticket: ticket.bookingRef }, { replace: true })}
-              onChange={(how) => {
+              // Only with the server's word on it: a saved ticket may have changed since.
+              onChange={!data || error ? undefined : (how) => {
                 setDone(undefined)
                 setChanging({ ticket, how })
               }}

@@ -352,16 +352,19 @@ fun Application.bookingRoutes(engine: FakeBookingApi, info: ServerInfo) = routin
         post("/{ref}/transfer") {
             val user = call.user()
             val to = call.receive<TransferRequest>().toUserId.trim()
-            // An email is looked up among people who've signed in; anything else is taken as a user ID.
-            val toUid = if ('@' in to) {
-                call.application.attributes[UsersKey].uidForEmail(to) ?: run {
-                    call.respond(
-                        HttpStatusCode.UnprocessableEntity,
-                        ErrorResponse("BAD_RECIPIENT", "No TicketBooker account uses $to. Ask them to sign in once, then try again."),
-                    )
-                    return@post
-                }
-            } else to
+            // Accounts are found by email. User IDs only count in development mode, where there are no
+            // emails: with sign-in, anything else is a typo, and the ticket would go to nobody.
+            val toUid = when {
+                '@' in to -> call.application.attributes[UsersKey].uidForEmail(to)
+                call.application.attributes[AuthKey] is DevAuthenticator -> to
+                else -> null
+            }
+            if (toUid == null) {
+                val message = if ('@' in to) "No TicketBooker account uses $to. Ask them to sign in once, then try again."
+                else "Enter the email address they sign in to TicketBooker with."
+                call.respond(HttpStatusCode.UnprocessableEntity, ErrorResponse("BAD_RECIPIENT", message))
+                return@post
+            }
             val result = engine.transferTicketAs(call.parameters["ref"].orEmpty(), user.uid, toUid, fromLabel = user.email ?: user.uid)
             // The new code is for the new owner only: with it, the sender could still get in first.
             call.respondAction(if (result is TicketActionResult.Done) result.copy(ticket = result.ticket.copy(qr = null)) else result)

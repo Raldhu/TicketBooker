@@ -1,4 +1,5 @@
 import type { Dispatch } from '@reduxjs/toolkit'
+import { forgetTickets } from '../tickets/savedTickets'
 import { accountSlice } from './accountSlice'
 
 /**
@@ -41,7 +42,10 @@ export async function followAccount(dispatch: Dispatch) {
     return
   }
   const { watchUser } = await firebase()
-  watchUser((user) => dispatch(userChanged(user)))
+  watchUser((user) => {
+    if (!user) forgetTickets()
+    dispatch(userChanged(user))
+  })
 }
 
 export async function addIdentity(headers: Headers) {

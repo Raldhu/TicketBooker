@@ -58,10 +58,10 @@ export function TicketCard({ ticket, now, state, onOpen, onChange }: Props) {
           {ticket.usedAtMillis && <p className="mt-2 font-semibold text-available">✓ Scanned in at {clock(ticket.usedAtMillis)}</p>}
           {state === 'cancelled' && <p className="mt-1 text-sm">€{ticket.refundedAmount ?? ticket.totalPrice} refunded</p>}
           {state === 'closed' && <Button look="outline" className="mt-4" onClick={onOpen}>Show QR code</Button>}
-          {state === 'open' && canChange(ticket, now) && (
+          {state === 'open' && onChange && canChange(ticket, now) && (
             <div className="mt-5 flex flex-wrap gap-3">
-              <Button look="outline" onClick={() => onChange?.('transfer')}>Send to a friend</Button>
-              <Button look="danger" onClick={() => onChange?.('cancel')}>Cancel and refund</Button>
+              <Button look="outline" onClick={() => onChange('transfer')}>Send to a friend</Button>
+              <Button look="danger" onClick={() => onChange('cancel')}>Cancel and refund</Button>
             </div>
           )}
         </div>

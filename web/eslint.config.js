@@ -12,4 +12,9 @@ export default tseslint.config(
     files: ['src/scene/**'],
     rules: { 'react-hooks/immutability': 'off' },
   },
+  {
+    // Runs as a service worker, not in the page.
+    files: ['offline/sw.js'],
+    languageOptions: { globals: Object.fromEntries(['self', 'caches', 'fetch', 'Request', 'Response', 'URL', 'AbortSignal'].map((name) => [name, 'readonly'])) },
+  },
 )

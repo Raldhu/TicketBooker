@@ -4,7 +4,7 @@ The booking site: pick an event, explore the stadium in 3D, see the pitch from a
 
 **Stack:** TypeScript · React · Redux Toolkit (RTK Query) · three.js with React Three Fiber · React Router · Tailwind CSS · Vite · Vitest
 
-**So far:** sign-in, the 3D stadium with live seats, holding up to 6 seats, paying with a test card, and tickets with QR codes that can be cancelled or sent to a friend. **Next:** browser tests in CI, and putting it online.
+**So far:** sign-in, the 3D stadium with live seats, holding up to 6 seats, paying with a test card, and tickets with QR codes that can be cancelled or sent to a friend. To put it online, see [docs/DEPLOY.md](../docs/DEPLOY.md).
 
 ## Run it
 
@@ -45,6 +45,8 @@ If the server runs somewhere else: `TICKETBOOKER_SERVER=http://localhost:9000 np
 npm run typecheck && npm run lint && npm test && npm run build
 ```
 
+The browser tests are in [e2e/](../e2e/README.md). GitHub runs all of it on every pull request.
+
 ## Where things are
 
 | Folder | What's in it |
@@ -68,7 +70,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 - **Browsers can't set headers on a WebSocket,** so the site says who it is in its first message (`SeatFeedHello`). The Android app still uses a header.
 - **Paying is safe to retry.** A lost connection sends the same payment again, and the server charges it once. Card numbers never leave the page: it sends a token, and only the sandbox's test cards work.
 - **The basket follows the server.** If the live seats and the basket disagree for a second, say because you added a seat on your phone, the site asks the server for the current hold.
-- **Tickets need a connection to open.** Once open they stay on screen without one, but unlike the Android app, the site keeps no copy for later.
+- **Tickets open without a connection.** The browser keeps the site's files (`offline/sw.js`) and your last list of tickets (`savedTickets.ts`) until you sign out. Only in a built site: `npm run dev` has no service worker.
 - **Guests** are Firebase anonymous users. The server treats them like anyone else, but nobody can sign back in as one.
 - **It draws only when something changes,** and each stand's seats are a handful of instanced meshes, redrawn only when a seat in that stand changes.
 - **The address says what's on screen** (`?stand=…`, `?seat=…`), so links to a seat and the back button work.
