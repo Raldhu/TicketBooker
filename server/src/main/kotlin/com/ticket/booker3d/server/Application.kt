@@ -84,6 +84,8 @@ private fun answerPhones(info: ServerInfo) {
 
 /** This server's ID, made once and kept next to the database, so phones recognise it when its address changes. */
 private fun serverId(file: File): String {
+    // A host without a disk loses the file, and phones (app 1.0) would take the server for another one.
+    System.getenv("SERVER_ID")?.takeIf { it.isNotBlank() }?.let { return it }
     if (file.exists()) file.readText().trim().takeIf { it.isNotEmpty() }?.let { return it }
     return java.util.UUID.randomUUID().toString().also { file.parentFile?.mkdirs(); file.writeText(it) }
 }

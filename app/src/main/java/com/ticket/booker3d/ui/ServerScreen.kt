@@ -52,7 +52,9 @@ fun ServerScreen(finder: ServerFinder, state: ServerState) {
     ) {
         Text("TICKETBOOKER", style = MaterialTheme.typography.labelSmall, color = Gold)
         if (state is ServerState.Choose) ChooseServer(finder, state) else {
-            Text("Looking for the server…", style = MaterialTheme.typography.headlineSmall)
+            val waking = state == ServerState.WakingUp
+            Text(if (waking) "Connecting to the online server…" else "Looking for the server…", style = MaterialTheme.typography.headlineSmall)
+            if (waking) Text("It sleeps when nobody uses it, so this can take a minute.", style = MaterialTheme.typography.bodyMedium, color = TextMid)
             CircularProgressIndicator()
         }
     }
@@ -63,20 +65,21 @@ private fun ChooseServer(finder: ServerFinder, state: ServerState.Choose) {
     val current = state.current
     BackHandler(enabled = current != null) { current?.let(finder::use) }
 
-    if (state.servers.isEmpty()) {
-        Text("No server found", style = MaterialTheme.typography.headlineSmall)
+    val onWifi = state.servers.any { it.id != "online" }
+    if (!onWifi) {
+        Text("No server on this Wi-Fi", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Start it on a computer with ./scripts/start-server.sh, and connect this phone to the same Wi-Fi.",
+            "Use the online server, or start one on a computer with ./scripts/start-server.sh and connect this phone to the same Wi-Fi.",
             style = MaterialTheme.typography.bodyMedium, color = TextMid,
         )
     } else {
         Text("Choose a server", style = MaterialTheme.typography.headlineSmall)
-        for (server in state.servers) {
-            OutlinedButton(onClick = { finder.use(server) }, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                    Text(if (server.id == current?.id) "${server.name} (connected)" else server.name, style = MaterialTheme.typography.titleMedium)
-                    Text(server.url.substringAfter("://"), style = MaterialTheme.typography.bodySmall, color = TextMid)
-                }
+    }
+    for (server in state.servers) {
+        OutlinedButton(onClick = { AppGraph.chooseServer(server) }, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text(if (server.url == current?.url) "${server.name} (connected)" else server.name, style = MaterialTheme.typography.titleMedium)
+                Text(server.url.substringAfter("://").removeSuffix(":443"), style = MaterialTheme.typography.bodySmall, color = TextMid)
             }
         }
     }
